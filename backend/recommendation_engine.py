@@ -5,6 +5,8 @@ implements recommend(context), so strategies swap at runtime (FR-21, NFR-09).
 """
 from abc import ABC, abstractmethod
 
+RECOMMENDATION_CANDIDATE_LIMIT = 1000
+
 
 class RecommendationStrategy(ABC):
     """Common interface every algorithm implements."""
@@ -21,16 +23,20 @@ class SearchBasedStrategy(RecommendationStrategy):
         self.db = db
 
     def recommend(self, context):
-        query = context.get("query", "")[:200]
-        like = f"%{query}%"
+        terms = ' '.join('"' + w.replace('"', '') + '"*' for w in context.get("query", "")[:200].split())
         genre = context.get("genre", "")
-        if genre:
+        tag = f"%,{genre},%"
+        if terms and genre:
             return self.db.query(
-                "SELECT * FROM books WHERE (title LIKE ? OR author LIKE ? OR tags LIKE ?) "
-                "AND tags LIKE ? LIMIT 50", (like, like, like, f"%{genre}%"))
-        return self.db.query(
-            "SELECT * FROM books WHERE title LIKE ? OR author LIKE ? "
-            "OR tags LIKE ? LIMIT 50", (like, like, like))
+                "SELECT b.* FROM books_fts JOIN books b ON b.id = books_fts.rowid "
+                "WHERE books_fts MATCH ? AND ',' || b.tags || ',' LIKE ? ORDER BY rank LIMIT 50", (terms, tag))
+        if terms:
+            return self.db.query(
+                "SELECT b.* FROM books_fts JOIN books b ON b.id = books_fts.rowid "
+                "WHERE books_fts MATCH ? ORDER BY rank LIMIT 50", (terms,))
+        if genre:
+            return self.db.query("SELECT * FROM books WHERE ',' || tags || ',' LIKE ? LIMIT 50", (tag,))
+        return self.db.query("SELECT * FROM books LIMIT 50")
 
 
 class DashboardStrategy(RecommendationStrategy):
@@ -43,26 +49,57 @@ class DashboardStrategy(RecommendationStrategy):
         liked = self.db.query(
             "SELECT b.tags FROM library l JOIN books b ON b.id = l.id "
             "WHERE l.rating >= 4")
-        wanted = {t.strip().lower() for row in liked for t in (row["tags"] or "").split(",") if t.strip()}
+        tag_counts = {}
+        for row in liked:
+            for tag in (row["tags"] or "").split(","):
+                tag = tag.strip().lower()
+                if tag:
+                    tag_counts[tag] = tag_counts.get(tag, 0) + 1
+        wanted = set(tag_counts)
 
         # Favorite genres from settings
         fav_rows = self.db.query("SELECT value FROM settings WHERE key = 'fav_genres'")
         fav_genres = [g.strip().lower() for g in fav_rows[0]["value"].split(",")] if fav_rows and fav_rows[0]["value"] else []
 
-        # Books not yet in the library, or still marked Unstarted (state 0)
-        unread = self.db.query(
-            "SELECT b.*, COALESCE(l.state, -1) AS state, COALESCE(l.rating, 0) AS rating, "
-            "COALESCE(l.progress, 0) AS progress, l.startDate AS startDate "
-            "FROM books b LEFT JOIN library l ON l.id = b.id "
-            "WHERE l.id IS NULL OR l.state = 0 LIMIT 2000")
+        # Fetch a bounded set for likely genres before applying personalized scoring.
+        limit, offset = context.get("limit", 4), context.get("offset", 0)
+        fav_genres = {g for g in fav_genres if g}
+        g = context.get("genre", "").strip().lower()
+        preferences = ([g] if g else sorted(fav_genres) + sorted(
+            wanted - fav_genres, key=lambda tag: (-tag_counts[tag], tag)))
+        preferences = preferences[:10]
+        candidates = {}
 
-        target_genre = context.get("genre", "").lower()
-        if target_genre:
-            unread = [b for b in unread if target_genre in (b["tags"] or "").lower()]
+        if preferences:
+            per_tag_limit = max(1, RECOMMENDATION_CANDIDATE_LIMIT // len(preferences))
+            for tag in preferences:
+                rows = self.db.query(
+                    "SELECT b.*, COALESCE(l.state, -1) AS state, COALESCE(l.rating, 0) AS rating, "
+                    "COALESCE(l.progress, 0) AS progress, l.startDate AS startDate "
+                    "FROM books b LEFT JOIN library l ON l.id = b.id "
+                    "WHERE (l.id IS NULL OR l.state = 0) "
+                    "AND ',' || lower(b.tags) || ',' LIKE ? "
+                    "ORDER BY b.avgRating DESC LIMIT ?",
+                    (f"%,{tag},%", per_tag_limit))
+                candidates.update((book["id"], book) for book in rows)
+
+        if not candidates:
+            rows = self.db.query(
+                "WITH candidates AS ("
+                "SELECT * FROM books ORDER BY avgRating DESC LIMIT ?"
+                ") "
+                "SELECT b.*, COALESCE(l.state, -1) AS state, COALESCE(l.rating, 0) AS rating, "
+                "COALESCE(l.progress, 0) AS progress, l.startDate AS startDate "
+                "FROM candidates b LEFT JOIN library l ON l.id = b.id "
+                "WHERE l.id IS NULL OR l.state = 0",
+                (RECOMMENDATION_CANDIDATE_LIMIT,))
+            candidates.update((book["id"], book) for book in rows)
 
         scored = []
-        for book in unread:
+        for book in candidates.values():
             tags = {t.strip().lower() for t in (book["tags"] or "").split(",") if t.strip()}
+            if g and g not in tags:
+                continue
             genres = sorted(tags)
             overlap = len(tags & wanted)
             fav_match = any(g in fav_genres for g in genres)
@@ -81,9 +118,8 @@ class DashboardStrategy(RecommendationStrategy):
             b_dict["score"] = score
             scored.append(b_dict)
 
-        scored.sort(key=lambda b: -b["score"])
-        limit = context.get("limit", 4)
-        return scored[:limit]
+        scored.sort(key=lambda book: (-book["score"], -(book["avgRating"] or 0), book["id"]))
+        return scored[offset:offset + limit]
 
 
 class ChatBasedStrategy(RecommendationStrategy):

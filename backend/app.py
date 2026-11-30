@@ -35,7 +35,7 @@ class ProgressRequest(BaseModel):
 
 
 class RateRequest(BaseModel):
-    rating: int
+    rating: float
 
 
 class NoteRequest(BaseModel):
@@ -76,9 +76,14 @@ async def serve_index():
 
 # ---- API Endpoints: Search & Books (FR-01 to FR-05) -------------------------
 @app.get("/api/search")
-async def search_books(q: str = Query("", max_length=200), genre: str = ""):
+async def search_books(
+    q: str = Query("", max_length=200),
+    genre: str = "",
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
     try:
-        return handler.execute_search(q, genre)
+        return handler.execute_search(q, genre, limit, offset)
     except InputTooLong as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -165,13 +170,13 @@ async def delete_note(note_id: int):
 
 # ---- API Endpoints: Dashboard & Recommendations (FR-23, FR-25) ---------------
 @app.get("/api/dashboard")
-async def get_dashboard(genre: str = "", limit: int = 4):
-    return handler.get_dashboard_data(genre=genre, limit=limit)
+def get_dashboard(genre: str = "", limit: int = 4, offset: int = 0):
+    return handler.get_dashboard_data(genre=genre, limit=limit, offset=offset)
 
 
 @app.get("/api/recommendations")
-async def get_recommendations(genre: str = "", limit: int = 8):
-    return handler.get_dashboard_data(genre=genre, limit=limit)
+def get_recommendations(genre: str = "", limit: int = 8, offset: int = 0):
+    return handler.get_dashboard_data(genre=genre, limit=limit, offset=offset)
 
 
 # ---- API Endpoints: Settings & Log (FR-12, FR-13, FR-37) ---------------------
@@ -203,7 +208,7 @@ async def log_reading_day(req: dict):
 
 # ---- API Endpoint: Assistant (READ ONLY, FR-40, NFR-13) ----------------------
 @app.post("/api/chat")
-async def chat_assistant(req: ChatRequest):
+def chat_assistant(req: ChatRequest):
     try:
         return handler.submit_chat_query(req.query, req.isbn)
     except InputTooLong as e:

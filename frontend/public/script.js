@@ -29,7 +29,7 @@ const IC={
 const ic=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
 
 /* ================= data layer (swap for backend calls) ================= */
-const KEY="ai-book-assistant-v4";
+const KEY="ai-book-assistant-v5";
 function mkIsbn(n){const b="978"+String(100000000+n*7391531).slice(0,9);let s=0;for(let i=0;i<12;i++)s+=(+b[i])*(i%2?3:1);return b+((10-s%10)%10)} // sample ISBN-13s with a valid check digit
 function B(id,title,author,pages,year,publisher,avg,genres,themes,desc,status="none",progress=0,rating=0,started=null,finished=null){return{isbn:mkIsbn(id),title,author,pages,year,publisher,avg,genres,themes,desc,status,progress,rating,started,finished}}
 function seed(){
@@ -53,7 +53,7 @@ function seed(){
     B(16,"And Then There Were None","Agatha Christie",272,1939,"Collins Crime Club",4.3,["Mystery","Classic"],["mystery","isolation","betrayal"],"Ten strangers are lured to an island off the Devon coast. As the night wears on, one by one, they begin to die.")
   ];
   const k=i=>books[i-1].isbn;
-  return {name:"Reader",goal:40,yearGoal:12,favGenres:["Fantasy","Science fiction"],log,books,
+  return {name:"Reader",goal:40,yearGoal:12,favGenres:[],log,books,
     notes:{[k(1)]:[
       {id:"n1",type:"note",text:"Circe's loneliness on Aiaia feels like the heart of the book.",at:daysAgo(48)},
       {id:"n2",type:"highlight",text:"I decided that I would be the kind of witch who keeps her door open.",at:daysAgo(30)},
@@ -72,6 +72,19 @@ const book=isbn=>S.books.find(b=>b.isbn===String(isbn));
 const inLib=b=>b.status!=="none";
 const mine=()=>S.books.filter(inLib);
 const notesOf=b=>S.notes[b.isbn]||[];
+function setNotes(b){ if(Array.isArray(b.notes))S.notes[String(b.isbn)]=b.notes.map(n=>({...n,id:String(n.id)})) }
+function upsertBook(b) { setNotes(b);const{notes:_n,more_by_author:_m,similar:_s,...r}=b;const i=S.books.findIndex(x=>x.isbn===String(r.isbn));if(i<0)S.books.push(r);else Object.assign(S.books[i],r) }
+async function syncLibrary() { try{const r=await fetch(`${API_BASE}/api/library`);if(r.ok)(await r.json()).forEach(upsertBook)}catch(e){} }
+const REC_PAGE=12;
+async function loadMoreRecs(p,reset){
+  const g=p.get("genre")||"";
+  if(reset||!viewForYou.st||viewForYou.st.g!==g)viewForYou.st={g,items:[],done:false,busy:false};
+  const s=viewForYou.st;if(s.busy||s.done)return;
+  s.busy=true;viewForYou(p);
+  const r=await api.getRecommendations(g,REC_PAGE,s.items.length);
+  s.items.push(...r);if(r.length<REC_PAGE)s.done=true;s.busy=false;
+  if(location.hash.startsWith("#/for-you"))viewForYou(p);
+}
 
 /* ================= derived values ================= */
 const pct=b=>Math.min(100,Math.round(b.progress/b.pages*100));
@@ -145,7 +158,7 @@ const genreChips=b=>`<div class="chips">${b.genres.map(g=>`<a class="chip" href=
 const themeTags=(l,n=3)=>`<div class="chips">${l.slice(0,n).map(t=>`<span class="tag t${hash(t)%3}">#${esc(t)}</span>`).join("")}</div>`;
 function pill(b){if(b.status==="unread")return`<span class="pill unread">Unread</span>`;if(b.status==="progress")return`<span class="pill progress">In progress${b.rating?" · rated":""}</span>`;if(b.status==="finished")return`<span class="pill finished">${ic("check")}${b.rating?"Finished · rated":"Finished"}</span>`;return""}
 const starsStatic=(n,sm)=>`<span class="stars ${sm?"sm":""}" role="img" aria-label="${n} of 5 stars">${[1,2,3,4,5].map(i=>`<span class="${i<=n?"on":""}">&#9733;</span>`).join("")}</span>`;
-const starInput=(b,sm=false)=>`<div class="stars ${sm?"sm":""}" role="group" aria-label="Your rating for ${esc(b.title)}">${[1,2,3,4,5].map(i=>`<button type="button" class="${i<=b.rating?"on":""}" data-act="rate" data-isbn="${b.isbn}" data-n="${i}" aria-label="${i} star${i>1?"s":""}" aria-pressed="${i===b.rating}">&#9733;</button>`).join("")}</div>`;
+const starInput=(b,sm=false)=>`<div class="stars ${sm?"sm":""}" role="group" aria-label="Your rating for ${esc(b.title)}">${[1,2,3,4,5].map(i=>`<span class="st ${b.rating>=i?"on":b.rating>=i-.5?"half":""}">&#9733;<button type="button" class="hl" data-act="rate" data-isbn="${b.isbn}" data-n="${i-.5}" aria-label="${i-.5} stars"></button><button type="button" class="hr" data-act="rate" data-isbn="${b.isbn}" data-n="${i}" aria-label="${i} star${i>1?"s":""}"></button></span>`).join("")}</div>`;
 const counter=(id)=>`<div class="counter" id="${id}" aria-live="polite">0 / ${LIMIT}</div>`;
 const arrowBack=`<a class="lnk" href="javascript:history.back()">${ic("back")} Back</a>`;
 
@@ -164,8 +177,9 @@ const api = {
   isBackendAvailable: false,
 
   async checkBackend(){
+    if(this.isBackendAvailable) return true;
     try {
-      const res = await fetch(`${API_BASE}/api/settings`, { method: "GET", signal: AbortSignal.timeout(1000) });
+      const res = await fetch(`${API_BASE}/api/settings`, { method: "GET", signal: AbortSignal.timeout(5000) });
       if (res.ok) this.isBackendAvailable = true;
     } catch (e) {
       this.isBackendAvailable = false;
@@ -173,19 +187,21 @@ const api = {
     return this.isBackendAvailable;
   },
 
-  async searchBooks(q="", genre=""){
+  async searchBooks(q="", genre="", limit=50, offset=0){
     await this.checkBackend();
     if(this.isBackendAvailable){
       try {
-        const res = await fetch(`${API_BASE}/api/search?q=${encodeURIComponent(q)}&genre=${encodeURIComponent(genre)}`);
+        const res = await fetch(`${API_BASE}/api/search?q=${encodeURIComponent(q)}&genre=${encodeURIComponent(genre)}&limit=${limit}&offset=${offset}`);
         if(res.ok) return await res.json();
       } catch(e) { console.warn("API search fallback:", e); }
     }
     const n = q.trim().toLowerCase();
     let l = S.books.filter(b=>(!n||[b.title,b.author,b.isbn,...b.genres].join(" ").toLowerCase().includes(n))&&(!genre||b.genres.includes(genre)));
+    const has_more = l.length > offset + limit;
+    l = l.slice(offset, offset + limit);
     const top = l[0];
     const more = top ? byAuthor(top) : [];
-    return { results: l, more_by_author: more };
+    return { results: l, more_by_author: more, has_more };
   },
 
   async getBook(isbn){
@@ -366,15 +382,22 @@ const api = {
     return { ok: true };
   },
 
-  async getRecommendations(genre="", limit=4){
+  async getRecommendations(genre="", limit=4, offset=0){
     await this.checkBackend();
     if(this.isBackendAvailable){
       try {
-        const res = await fetch(`${API_BASE}/api/dashboard?genre=${encodeURIComponent(genre)}&limit=${limit}`);
-        if(res.ok) return await res.json();
+        const res = await fetch(`${API_BASE}/api/dashboard?genre=${encodeURIComponent(genre)}&limit=${limit}&offset=${offset}`);
+        if(res.ok) return (await res.json()).map(x=>({isbn:x.isbn,b:x,match:x.match,why:x.why}));
       } catch(e){}
     }
-    return recommend({ genre }).slice(0, limit);
+    return recommend({ genre }).slice(offset, offset + limit);
+  },
+
+  async saveSettings(data){
+    await this.checkBackend();
+    if(this.isBackendAvailable){
+      try { await fetch(`${API_BASE}/api/settings`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) }); } catch(e){}
+    }
   },
 
   async askAssistant(text, isbn=null){
@@ -473,7 +496,7 @@ function getGreetingInfo(name){
 
 function viewHome(){
   const reading=S.books.filter(b=>b.status==="progress"),g=Math.min(100,Math.round(pagesToday()/S.goal*100)),left=Math.max(0,S.goal-pagesToday());
-  const al=goalAlert(),sg=suggestGoal(),done=finishedCount(),recs=recommend().slice(0,4);
+  const al=goalAlert(),sg=suggestGoal(),done=finishedCount(),recs=viewHome.recs||recommend().slice(0,4);
   const week=[...Array(7)].map((_,i)=>daysAgo(6-i));
   const greetingName=(S.name&&S.name.trim().toLowerCase()!=="reader")?esc(S.name.trim()):"reader";
   const greetingInfo=getGreetingInfo(greetingName);
@@ -589,9 +612,11 @@ function viewLibrary(p){
   $("#ls").addEventListener("change",e=>{lib.sort=e.target.value;viewLibrary(p)});
 }
 
-const br={q:"",genre:"",sort:"title"};
+const BROWSE_PAGE_SIZE=50;
+const br={q:"",genre:"",sort:"title",page:1};
 async function viewBrowse(p){
   br.q=(p.get("q")||"").slice(0,200);br.genre=p.get("genre")||"";
+  br.page=Math.max(1,Number.parseInt(p.get("page")||"1",10)||1);
   const genres=[...new Set(S.books.flatMap(b=>b.genres))].sort();
   main.innerHTML=`
   <div class="head"><div><h1>${br.q?"Search results":"Browse books"}</h1><p>${br.q?`Showing matches for "${esc(br.q)}".`:"Search by title or author, or look through every book in the catalog."}</p></div></div>
@@ -601,14 +626,14 @@ async function viewBrowse(p){
   <div id="bres" aria-live="polite"><p class="muted">Loading books…</p></div>`;
   $("#bs").value=br.sort;
 
-  const searchData = await api.searchBooks(br.q, br.genre);
+  const searchData = await api.searchBooks(br.q, br.genre, BROWSE_PAGE_SIZE, (br.page-1)*BROWSE_PAGE_SIZE);
   let l = searchData.results || [];
   l.sort((a,b)=>br.sort==="avg"?(b.avg||b.avg_rating)-(a.avg||a.avg_rating):String(a[br.sort]).localeCompare(String(b[br.sort])));
   let html=l.length?`<p class="muted" style="margin-bottom:10px">${l.length} book${l.length===1?"":"s"}</p><div class="rl">${l.map(b=>`<article class="card res">${`<a href="#/book/${b.isbn}" aria-label="${esc(b.title)}">${cover(b)}</a>`}
     <div class="b"><h3><a href="#/book/${b.isbn}">${esc(b.title)}</a></h3><p class="muted">by <a class="lnk" href="#/browse?q=${encodeURIComponent(b.author)}">${esc(b.author)}</a> · ${b.pages} pages · ${(Number(b.avg||b.avg_rating||4.0)).toFixed(1)} avg rating · ISBN <span class="isbn">${b.isbn}</span></p>
     <p class="d">${esc(b.desc||b.summary)}</p><div class="chips" style="gap:10px">${genreChips(b).replace('class="chips"','class="chips"')}${themeTags(b.themes,3)}</div></div>
     <div class="side">${inLib(b)?pill(b):`<button class="btn sm" data-act="add" data-isbn="${b.isbn}">${ic("plus")} Add to library</button>`}<a class="btn sm" href="#/book/${b.isbn}">View</a></div></article>`).join("")}</div>`
-    :`<div class="card empty"><b>No books match "${esc(br.q)}".</b><br>Try a shorter title, or search by the author's name.</div>`;
+    :`<div class="card empty"><b>${br.q||br.genre?`No books match "${esc(br.q||br.genre)}".`:"No books found on this page."}</b><br>Try a shorter title, or search by the author's name.</div>`;
   if(l.length&&(br.q||br.genre)){
     const top=l[0];
     const more = (searchData.more_by_author && searchData.more_by_author.length) ? searchData.more_by_author.filter(x=>x.isbn!==top.isbn) : byAuthor(top);
@@ -616,21 +641,27 @@ async function viewBrowse(p){
     html+=`<section class="sec" aria-labelledby="h-more"><div class="sec-h"><h2 id="h-more">More by ${esc(top.author)}</h2></div>${more.length?`<div class="minis">${more.map(mini).join("")}</div>`:`<div class="card empty">No other books by ${esc(top.author)} in the catalog yet.</div>`}</section>
     <section class="sec" aria-labelledby="h-sim"><div class="sec-h"><div><h2 id="h-sim">Similar books</h2><p>Matching the themes of ${esc(top.title)}</p></div></div>${sim.length?`<div class="minis">${sim.map(mini).join("")}</div>`:`<div class="card empty">No similar books found.</div>`}</section>`;
   }
+  html+=`<nav class="tabs" aria-label="Browse pages" style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;margin-top:18px">
+    <span>${br.page>1?`<a href="${browseHref(br.q,br.genre,br.page-1)}">Previous</a>`:""}</span>
+    <span class="muted">Page ${br.page}</span>
+    <span style="text-align:right">${searchData.has_more?`<a href="${browseHref(br.q,br.genre,br.page+1)}">Next</a>`:""}</span>
+  </nav>`;
   $("#bres").innerHTML=html;
   $("#bf").addEventListener("submit",e=>{e.preventDefault();goBrowse($("#bq").value,$("#bg").value)});
   $("#bg").addEventListener("change",()=>goBrowse($("#bq").value,$("#bg").value));
   $("#bs").addEventListener("change",e=>{br.sort=e.target.value;viewBrowse(p)});
 }
-function goBrowse(q,g){q=q.trim().slice(0,200);const a=[];if(q)a.push("q="+encodeURIComponent(q));if(g)a.push("genre="+encodeURIComponent(g));location.hash="#/browse"+(a.length?"?"+a.join("&"):"")}
+function browseHref(q,g,page){const a=[];if(q)a.push("q="+encodeURIComponent(q));if(g)a.push("genre="+encodeURIComponent(g));if(page>1)a.push("page="+page);return "#/browse"+(a.length?"?"+a.join("&"):"")}
+function goBrowse(q,g){q=q.trim().slice(0,200);location.hash=browseHref(q,g,1)}
 
 function viewForYou(p){
-  const g=p.get("genre")||"",all=recommend();
-  const gs=[...S.favGenres,...[...new Set(all.flatMap(r=>r.b.genres))].filter(x=>!S.favGenres.includes(x)).sort()];
-  const l=g?all.filter(r=>r.b.genres.includes(g)):all;
+  const g=p.get("genre")||"",st=viewForYou.st&&viewForYou.st.g===g?viewForYou.st:{items:[],done:true,busy:true},l=st.items;
+  const gs=[...S.favGenres,...[...new Set(S.books.flatMap(b=>b.genres))].filter(x=>!S.favGenres.includes(x)).sort()];
   main.innerHTML=`
   <div class="head"><div><h1>For You</h1><p>Books you haven't read, ranked by your ratings, notes and favorite genres.</p></div><a class="btn" href="#/assistant">${ic("chat")} Ask the assistant instead</a></div>
   <div class="tabs" role="tablist" aria-label="Filter by genre"><a role="tab" aria-selected="${!g}" class="${!g?"on":""}" href="#/for-you">All genres</a>${gs.map(x=>`<a role="tab" aria-selected="${g===x}" class="${g===x?"on":""}" href="#/for-you?genre=${encodeURIComponent(x)}">${esc(x)}</a>`).join("")}</div>
-  ${l.length?`<div class="recs">${l.map(r=>recCard(r)).join("")}</div>`:`<div class="card empty">No unread ${g?esc(g)+" ":""}books left to recommend. Try another genre.</div>`}`;
+  ${l.length?`<div class="recs">${l.map(r=>recCard(r)).join("")}</div>`:st.busy?`<div class="card empty">Loading recommendations…</div>`:`<div class="card empty">No unread ${g?esc(g)+" ":""}books left to recommend. Try another genre.</div>`}
+  ${!st.done&&l.length?`<div style="text-align:center;margin:18px 0"><button class="btn" data-act="more-recs" ${st.busy?"disabled":""}>${st.busy?"Loading…":"Load more"}</button></div>`:""}`;
 }
 
 function notesBlock(b,compact){
@@ -644,13 +675,18 @@ function notesBlock(b,compact){
    <textarea class="in" id="${fid}" data-limit="${LIMIT}" data-ct="${fid}c" placeholder="A thought, a question, or a line you want to keep"></textarea>${counter(fid+"c")}
    <div style="margin-top:8px"><button class="btn pri sm">Save note</button></div></form>`;
 }
-async function viewBook(isbn){
-  main.innerHTML = `<div class="card empty">Loading book details…</div>`;
-  const b = await api.getBook(isbn);
-  if(!b){main.innerHTML=`<div class="card empty">That book isn't in the catalog. <a class="lnk" href="#/browse">Back to Browse</a></div>`;return}
+async function viewBook(isbn,keep){
+  let b=keep&&viewBook.cur&&viewBook.cur.isbn===String(isbn)?viewBook.cur:null;
+  if(b){const l=book(isbn);if(l)Object.assign(b,{status:l.status,progress:l.progress,rating:l.rating,started:l.started,finished:l.finished})}
+  else{
+    main.innerHTML=`<div class="card empty">Loading book details…</div>`;
+    b=await api.getBook(isbn);
+    if(!b){main.innerHTML=`<div class="card empty">That book isn't in the catalog. <a class="lnk" href="#/browse">Back to Browse</a></div>`;return}
+    upsertBook(b);viewBook.cur=b;
+  }
   const more = (b.more_by_author && b.more_by_author.length) ? b.more_by_author : byAuthor(b);
   const sim = (b.similar && b.similar.length) ? b.similar : similar(b);
-  const ns = (b.notes && b.notes.length) ? b.notes : notesOf(b);
+  const ns = notesOf(b);
   const a = ns.length ? analyze(ns) : null;
   const e = b.status === "progress" ? estFinish(b) : null;
   main.innerHTML=`
@@ -796,9 +832,10 @@ const armed=new WeakMap();
 function twice(t,label){if(armed.get(t)){armed.delete(t);return true}armed.set(t,1);const old=t.innerHTML;t.classList.add("armed");t.textContent=label;setTimeout(()=>{if(armed.get(t)){armed.delete(t);t.classList.remove("armed");t.innerHTML=old}},3000);return false}
 const rerender=()=>{const y=scrollY;route(true);scrollTo(0,y)};
 const A={
+  "more-recs"(){loadMoreRecs(new URLSearchParams(location.hash.split("?")[1]||""))},
   async rate(t){
     const isbn=t.dataset.isbn, n=+t.dataset.n;
-    const b = (await api.getBook(isbn)) || book(isbn);
+    const b = book(isbn) || await api.getBook(isbn);
     const newRating = b.rating===n?0:n;
     await api.rateBook(isbn, newRating);
     toast(newRating?`Rated ${newRating} of 5`:"Rating cleared");
@@ -807,7 +844,7 @@ const A={
   async add(t){
     const isbn=t.dataset.isbn;
     await api.addLibrary(isbn);
-    const b = (await api.getBook(isbn)) || book(isbn);
+    const b = book(isbn) || await api.getBook(isbn);
     toast(`Added "${b.title}" to your library`);
     renderShell();
     rerender();
@@ -848,8 +885,8 @@ const A={
   askbook(t){openDrawer({bookIsbn:t.dataset.isbn})},
   notes(t){const k=t.dataset.isbn;lib.open.has(k)?lib.open.delete(k):lib.open.add(k);rerender()},
   "note-edit"(t){viewBook.editing=t.dataset.id;rerender()},"note-cancel"(){viewBook.editing=null;rerender()},
-  "note-del"(t){if(!twice(t,"Confirm delete"))return;const k=t.dataset.isbn;S.notes[k]=notesOf(book(k)).filter(n=>n.id!==t.dataset.id);save();toast("Note deleted");rerender()},
-  genre(t){const g=t.dataset.g,i=S.favGenres.indexOf(g);i<0?S.favGenres.push(g):S.favGenres.splice(i,1);save();rerender()},
+  async "note-del"(t){if(!twice(t,"Confirm delete"))return;await api.deleteNote(t.dataset.id,t.dataset.isbn);toast("Note deleted");rerender()},
+  genre(t){const g=t.dataset.g,i=S.favGenres.indexOf(g);i<0?S.favGenres.push(g):S.favGenres.splice(i,1);api.saveSettings({favGenres:S.favGenres});save();rerender()},
   "clear-chats"(t){if(!twice(t,"Click again to clear"))return;S.convs=[];drawer.convId=null;save();toast("Conversation history cleared");renderShell()},
   reset(t){if(!twice(t,"Click again to reset"))return;localStorage.removeItem(KEY);S=seed();save();toast("Sample data restored");renderShell();location.hash="#/"},
   export(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:"application/json"}));a.download="ai-book-assistant-data.json";a.click();toast("Exported your data")},
@@ -868,11 +905,11 @@ document.addEventListener("click",e=>{
 $("[data-act=d-close]")?.addEventListener("click", (e)=>{ e.preventDefault(); closeDrawer(); });
 $("[data-act=d-new]")?.addEventListener("click", (e)=>{ e.preventDefault(); drawer.convId=null; drawer.bookIsbn=null; openDrawer({bookIsbn:null}); });
 const F={
-  log(f){const b=book(f.dataset.isbn),n=parseInt($("input",f).value);if(!n||n<1)return toast("Enter how many pages you read");const was=b.status;setProgress(b,b.progress+n);toast(b.status==="finished"?`Finished "${b.title}"! Add a rating on its page.`:`Saved ${n} pages`);renderShell();rerender()},
+  async log(f){const b=book(f.dataset.isbn),n=parseInt($("input",f).value);if(!n||n<1)return toast("Enter how many pages you read");const was=b.status;await api.saveProgress(b.isbn,b.progress+n);;toast(b.status==="finished"?`Finished "${b.title}"! Add a rating on its page.`:`Saved ${n} pages`);renderShell();rerender()},
   goal(f){const n=parseInt($("input",f).value);if(!n||n<1)return toast("Enter a goal of at least 1 page");S.goal=Math.min(500,n);save();toast("Daily goal saved");rerender()},
-  async pages(f){const isbn=f.dataset.isbn,v=parseInt($("input",f).value); if(isNaN(v)||v<0)return toast("Enter valid page number"); await api.saveProgress(isbn, v);if(isNaN(v)||v<0||v>b.pages)return toast(`Enter a number from 0 to ${b.pages}`);const was=b.status;setProgress(b,v);toast(b.status==="finished"&&was!=="finished"?"Finished! How would you rate it?":"Progress saved");renderShell();rerender()},
+  async pages(f){const isbn=f.dataset.isbn,v=parseInt($("input",f).value),b=book(isbn),max=b?b.pages:+$("input",f).max;if(isNaN(v)||v<0)return toast("Enter valid page number");if(v>max)return toast(`Enter a number from 0 to ${max}`);await api.saveProgress(isbn,v);toast(v>=max?"Finished! How would you rate it?":"Progress saved");renderShell();rerender()},
   async "note-add"(f){const ta=$("textarea",f),t=ta.value.trim(); if(!t)return toast("Write something first"); if(t.length>LIMIT)return toast("Notes can be up to 3,000 characters"); const isbn=f.dataset.isbn; const kind=$("select",f).value; await api.addNote(isbn, t, kind); toast("Note saved"); rerender(); return;if(!t)return toast("Write something first");if(t.length>LIMIT)return toast("Notes can be up to 3,000 characters");const k=f.dataset.isbn;(S.notes[k]=S.notes[k]||[]).push({id:"n"+Date.now(),type:$("select",f).value,text:t,at:today()});save();toast("Note saved");rerender()},
-  "note-save"(f){const t=$("textarea",f).value.trim();if(!t)return toast("A note can't be empty");if(t.length>LIMIT)return toast("Notes can be up to 3,000 characters");const n=notesOf(book(f.dataset.isbn)).find(x=>x.id===f.dataset.id);n.text=t;save();viewBook.editing=null;toast("Note updated");rerender()},
+  async "note-save"(f){const t=$("textarea",f).value.trim();if(!t)return toast("A note can't be empty");if(t.length>LIMIT)return toast("Notes can be up to 3,000 characters");const id=f.dataset.id;await api.editNote(id,t);const n=notesOf(book(f.dataset.isbn)).find(x=>String(x.id)===id);if(n)n.text=t;save();viewBook.editing=null;toast("Note updated");rerender()},
   profile(f){S.name=$("input",f).value.trim()||"Reader";save();renderShell();toast("Profile saved")},
   goals(f){const g=parseInt($("#sg").value),y=parseInt($("#sy").value);if(!g||g<1||!y||y<1)return toast("Goals must be at least 1");S.goal=Math.min(500,g);S.yearGoal=Math.min(200,y);save();toast("Goals saved");rerender()}
 };
@@ -896,11 +933,11 @@ function renderShell(){
   $("#av").textContent=(S.name||"R").trim().charAt(0).toUpperCase()||"R";
   $("#fab").hidden=cur==="assistant";
 }
-const routes=[[/^\/?$/,"home",()=>viewHome()],[/^\/library$/,"library",(m,p)=>viewLibrary(p)],[/^\/browse$/,"browse",(m,p)=>viewBrowse(p)],[/^\/for-you$/,"for-you",(m,p)=>viewForYou(p)],
-  [/^\/book\/(\d+)$/,"library",m=>viewBook(m[1])],[/^\/assistant$/,"assistant",(m,p)=>viewAssistant(p)],[/^\/settings$/,"settings",()=>viewSettings()]];
+const routes=[[/^\/?$/,"home",async(m,p,keep)=>{viewHome();if(!keep)api.getRecommendations("",4).then(r=>{viewHome.recs=r;if(location.hash==="#/"||location.hash==="")viewHome()})}],[/^\/browse$/,"browse",(m,p)=>viewBrowse(p)],[/^\/library$/,"library",async(m,p,keep)=>{viewLibrary(p);if(!keep)syncLibrary().then(()=>{if(location.hash.startsWith("#/library")){renderShell();viewLibrary(p)}})}],
+[/^\/for-you$/,"for-you",async(m,p,keep)=>{if(keep)viewForYou(p);else loadMoreRecs(p,true)}], [/^\/book\/(\d+)$/,"library",(m,p,keep)=>viewBook(m[1],keep)],[/^\/assistant$/,"assistant",(m,p)=>viewAssistant(p)],[/^\/settings$/,"settings",()=>viewSettings()]];
 async function route(keep){
   const[path,qs=""]=(location.hash.slice(1)||"/").split("?"),p=new URLSearchParams(qs);
-  for(const[re,nav,fn]of routes){const m=path.match(re);if(!m)continue;cur=nav;if(!keep){viewBook.editing=null}renderShell();await fn(m,p);if(!keep){scrollTo(0,0);if(drawer.open)closeDrawer()}document.title=({home:"Home",library:"My Library",browse:"Browse",["for-you"]:"For You",assistant:"Assistant",settings:"Settings"}[nav]||"")+" · AI Book Assistant";return}
+  for(const[re,nav,fn]of routes){const m=path.match(re);if(!m)continue;cur=nav;if(!keep){viewBook.editing=null}renderShell();await fn(m,p,keep);if(!keep){scrollTo(0,0);if(drawer.open)closeDrawer()}document.title=({home:"Home",library:"My Library",browse:"Browse",["for-you"]:"For You",assistant:"Assistant",settings:"Settings"}[nav]||"")+" · AI Book Assistant";return}
   cur="";renderShell();main.innerHTML=`<div class="card empty">Page not found. <a class="lnk" href="#/">Go home</a></div>`;
 }
 /* Load the real catalogue and library state from the database when the backend is running.
@@ -912,6 +949,7 @@ async function loadBooksFromApi(){
     if(!res.ok) return;
     const rows = await res.json();
     if(Array.isArray(rows) && rows.length) S.books = rows;
+    await syncLibrary();
   }catch(e){ console.warn("Could not load books from database:", e); }
 }
 window.addEventListener("hashchange",()=>route());

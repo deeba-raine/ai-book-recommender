@@ -41,7 +41,7 @@ def _split(text):
 
 
 def _status(state):
-    if state is None:
+    if state is None or state < 0:
         return "none"
     if state == STATE_IN_PROGRESS:
         return "progress"
@@ -91,14 +91,21 @@ class UserHandler:
         rows = self.db.query(BOOK_COLUMNS + "ORDER BY b.id LIMIT ? OFFSET ?", (limit, offset))
         return [to_book(r) for r in rows]
 
-    def execute_search(self, query="", genre=""):
+    def execute_search(self, query="", genre="", limit=50, offset=0):
         q = clean(query)[:200]
-        like = f"%{q}%"
-        if genre:
-            rows = self.db.query(BOOK_COLUMNS + "WHERE (b.title LIKE ? OR b.author LIKE ?) AND b.tags LIKE ? LIMIT 50",
-                                 (like, like, f"%{genre}%"))
+        terms = ' '.join('"' + w.replace('"', '') + '"*' for w in q.split())
+        tag = f"%,{genre},%"
+        fetch_limit = limit + 1
+        if terms and genre:
+            rows = self.db.query(BOOK_COLUMNS + "JOIN books_fts ON books_fts.rowid = b.id WHERE books_fts MATCH ? AND ',' || b.tags || ',' LIKE ? ORDER BY rank LIMIT ? OFFSET ?", (terms, tag, fetch_limit, offset))
+        elif terms:
+            rows = self.db.query(BOOK_COLUMNS + "JOIN books_fts ON books_fts.rowid = b.id WHERE books_fts MATCH ? ORDER BY rank LIMIT ? OFFSET ?", (terms, fetch_limit, offset))
+        elif genre:
+            rows = self.db.query(BOOK_COLUMNS + "WHERE ',' || b.tags || ',' LIKE ? ORDER BY b.id LIMIT ? OFFSET ?", (tag, fetch_limit, offset))
         else:
-            rows = self.db.query(BOOK_COLUMNS + "WHERE b.title LIKE ? OR b.author LIKE ? LIMIT 50", (like, like))
+            rows = self.db.query(BOOK_COLUMNS + "ORDER BY b.id LIMIT ? OFFSET ?", (fetch_limit, offset))
+        has_more = len(rows) > limit
+        rows = rows[:limit]
         results = [to_book(r) for r in rows]
 
         more = []
@@ -106,7 +113,7 @@ class UserHandler:
             top_author = results[0]["author"]
             more = [to_book(r) for r in self.db.query(
                 BOOK_COLUMNS + "WHERE b.author = ? LIMIT 5", (top_author,))]
-        return {"results": results, "more_by_author": more}
+        return {"results": results, "more_by_author": more, "has_more": has_more}
 
     # ---- book details (FR-03, FR-04, FR-05) ----------------------------------
     def get_book(self, book_id):
@@ -144,7 +151,7 @@ class UserHandler:
 
     # ---- ratings (FR-16) -----------------------------------------------------
     def rate_book(self, book_id, rating):
-        rating = max(0, min(5, int(rating)))
+        rating = max(0.0, min(5.0, round(float(rating) * 2) / 2))
         existing = self.db.query("SELECT id FROM library WHERE id = ?", (book_id,))
         if not existing:
             # Rating an unshelved book adds it to the library as Rated
@@ -197,9 +204,9 @@ class UserHandler:
         self.db.execute("DELETE FROM notes WHERE id = ?", (note_id,))
 
     # ---- dashboard / recommendations (FR-23, FR-25) --------------------------
-    def get_dashboard_data(self, genre="", limit=4):
+    def get_dashboard_data(self, genre="", limit=4, offset=0):
         self.engine.set_strategy(DashboardStrategy(self.db))
-        recs = self.engine.get_recommendations({"limit": limit, "genre": genre})
+        recs = self.engine.get_recommendations({"limit": limit, "offset": offset, "genre": genre})
         return [dict(to_book(r), match=r["match"], why=r["why"]) for r in recs]
 
     # ---- my library view (FR-33, FR-34) --------------------------------------
@@ -220,7 +227,7 @@ class UserHandler:
             "name": s.get("display_name", "Reader"),
             "goal": int(s.get("daily_goal", 40)),
             "yearGoal": int(s.get("yearly_goal", 12)),
-            "favGenres": _split(s.get("fav_genres", "Fantasy,Science fiction"))
+            "favGenres": [g.strip() for g in s.get("fav_genres", "").split(",") if g.strip()]
         }
 
     def save_settings(self, data):

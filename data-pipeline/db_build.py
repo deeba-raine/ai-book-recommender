@@ -182,4 +182,6 @@ if not db.DatabaseManager.present():
             manager.pushChanges()
             #break
 
+    manager.conn.execute("INSERT INTO books_fts(books_fts) VALUES('rebuild')") 
+    manager.conn.commit()
     print(f"Successful Build with {failed} Dropped Rows")

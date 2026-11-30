@@ -24,8 +24,9 @@ CREATE TABLE IF NOT EXISTS books(
 
     notes       TEXT DEFAULT '' CHECK (length(notes) <= 3000)
     );
-CREATE INDEX IF NOT EXISTS idx_book_title  ON books(title  COLLATE NOCASE);
-CREATE INDEX IF NOT EXISTS idx_book_author ON books(author COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_book_author ON books(author);
+CREATE INDEX IF NOT EXISTS idx_books_rating ON books(avgRating);
+CREATE VIRTUAL TABLE IF NOT EXISTS books_fts USING fts5(title, author, content='books', content_rowid='id', tokenize='unicode61 remove_diacritics 2', prefix='2 3');
 
 -- User Books Table, References all Books
 CREATE TABLE IF NOT EXISTS library(
