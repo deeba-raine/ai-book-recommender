@@ -28,6 +28,13 @@ CREATE INDEX IF NOT EXISTS idx_book_author ON books(author);
 CREATE INDEX IF NOT EXISTS idx_books_rating ON books(avgRating);
 CREATE VIRTUAL TABLE IF NOT EXISTS books_fts USING fts5(title, author, content='books', content_rowid='id', tokenize='unicode61 remove_diacritics 2', prefix='2 3');
 
+CREATE TABLE IF NOT EXISTS book_tags (
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    tag     TEXT NOT NULL,
+    PRIMARY KEY (book_id, tag)
+);
+CREATE INDEX IF NOT EXISTS idx_book_tags_tag_book ON book_tags(tag, book_id);
+
 -- User Books Table, References all Books
 CREATE TABLE IF NOT EXISTS library(
     id          INTEGER PRIMARY KEY REFERENCES books(id),

@@ -3,15 +3,20 @@
 Provides JSON endpoints on 127.0.0.1:8000 (NFR-12), serves the single-file
 front end at root, enables CORS, and maintains strict read-only access for the assistant.
 """
+import asyncio
+import threading
 from pathlib import Path
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from typing import Optional, List
+from starlette.concurrency import run_in_threadpool
+from typing import Optional, List, Literal
 
+from database_manager import QueryCancelled
 from user_handler import UserHandler, InputTooLong
+from nlp_chatbot import ChatUnavailable
 
 app = FastAPI(title="AI Book Assistant API", version="1.0.0")
 
@@ -48,9 +53,29 @@ class NoteEditRequest(BaseModel):
     body: str
 
 
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
 class ChatRequest(BaseModel):
     query: str
     isbn: Optional[int] = None
+    history: Optional[List[ChatMessage]] = None
+    similar_isbns: Optional[List[int]] = None
+
+
+class ChatTranscriptMessage(BaseModel):
+    role: Literal["user", "bot", "assistant"]
+    text: str
+    picks: Optional[List[dict]] = None
+    used: Optional[List[str]] = None
+
+
+class ChatHistoryRequest(BaseModel):
+    title: str
+    reference: Optional[int] = None
+    messages: List[ChatTranscriptMessage]
 
 
 class SettingsRequest(BaseModel):
@@ -94,8 +119,8 @@ async def list_books(limit: int = Query(200, ge=1, le=2000), offset: int = Query
 
 
 @app.get("/api/books/{isbn}")
-async def get_book(isbn: int):
-    book = handler.get_book(isbn)
+async def get_book(isbn: int, include_related: bool = Query(True)):
+    book = handler.get_book(isbn, include_related)
     if not book:
         raise HTTPException(status_code=404, detail="Book not found")
     return book
@@ -169,14 +194,62 @@ async def delete_note(note_id: int):
 
 
 # ---- API Endpoints: Dashboard & Recommendations (FR-23, FR-25) ---------------
+_dashboard_requests = {}
+_dashboard_requests_lock = threading.Lock()
+
+
+async def _watch_disconnect(request, cancel_event):
+    while True:
+        message = await request.receive()
+        if message["type"] == "http.disconnect":
+            cancel_event.set()
+            return
+
+
+async def _get_dashboard(request, genre, limit, offset, request_id=""):
+    cancel_event = threading.Event()
+    if request_id:
+        with _dashboard_requests_lock:
+            _dashboard_requests[request_id] = cancel_event
+    disconnect_task = asyncio.create_task(_watch_disconnect(request, cancel_event))
+    task = asyncio.create_task(run_in_threadpool(
+        handler.get_dashboard_data, genre, limit, offset, cancel_event=cancel_event))
+    try:
+        return await task
+    except QueryCancelled:
+        return Response(status_code=499)
+    finally:
+        cancel_event.set()
+        disconnect_task.cancel()
+        try:
+            await disconnect_task
+        except asyncio.CancelledError:
+            pass
+        if request_id:
+            with _dashboard_requests_lock:
+                if _dashboard_requests.get(request_id) is cancel_event:
+                    del _dashboard_requests[request_id]
+
+
+@app.post("/api/dashboard/{request_id}/cancel")
+async def cancel_dashboard_request(request_id: str):
+    with _dashboard_requests_lock:
+        cancel_event = _dashboard_requests.get(request_id)
+    if cancel_event is not None:
+        cancel_event.set()
+    return {"cancelled": cancel_event is not None}
+
+
 @app.get("/api/dashboard")
-def get_dashboard(genre: str = "", limit: int = 4, offset: int = 0):
-    return handler.get_dashboard_data(genre=genre, limit=limit, offset=offset)
+async def get_dashboard(request: Request, genre: str = "", limit: int = 4, offset: int = 0,
+                        request_id: str = ""):
+    return await _get_dashboard(request, genre, limit, offset, request_id)
 
 
 @app.get("/api/recommendations")
-def get_recommendations(genre: str = "", limit: int = 8, offset: int = 0):
-    return handler.get_dashboard_data(genre=genre, limit=limit, offset=offset)
+async def get_recommendations(request: Request, genre: str = "", limit: int = 8, offset: int = 0,
+                              request_id: str = ""):
+    return await _get_dashboard(request, genre, limit, offset, request_id)
 
 
 # ---- API Endpoints: Settings & Log (FR-12, FR-13, FR-37) ---------------------
@@ -188,6 +261,35 @@ async def get_settings():
 @app.post("/api/settings")
 async def save_settings(req: SettingsRequest):
     handler.save_settings(req.model_dump(exclude_unset=True))
+    return {"ok": True}
+
+
+@app.get("/api/chats")
+async def get_chats():
+    return handler.get_chats()
+
+
+@app.post("/api/chats")
+async def create_chat(req: ChatHistoryRequest):
+    chat_id = handler.save_chat(
+        None, req.title, req.reference,
+        [message.model_dump(exclude_none=True) for message in req.messages],
+    )
+    return {"id": str(chat_id)}
+
+
+@app.put("/api/chats/{chat_id}")
+async def update_chat(chat_id: int, req: ChatHistoryRequest):
+    handler.save_chat(
+        chat_id, req.title, req.reference,
+        [message.model_dump(exclude_none=True) for message in req.messages],
+    )
+    return {"id": str(chat_id)}
+
+
+@app.delete("/api/chats")
+async def delete_chats():
+    handler.clear_chats()
     return {"ok": True}
 
 
@@ -210,9 +312,15 @@ async def log_reading_day(req: dict):
 @app.post("/api/chat")
 def chat_assistant(req: ChatRequest):
     try:
-        return handler.submit_chat_query(req.query, req.isbn)
+        history = [
+            {"role": message.role, "content": message.content}
+            for message in req.history or []
+        ]
+        return handler.submit_chat_query(req.query, req.isbn, history, req.similar_isbns)
     except InputTooLong as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except ChatUnavailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
 
 
 # Serve styles.css and script.js next to index.html. Mounted last so API routes win.

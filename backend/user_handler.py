@@ -7,12 +7,16 @@ Books are keyed by the integer books.id from schema.sql. The front end still
 reads that key from a field called "isbn", so every book sent to the UI carries
 isbn = str(id) as well as id.
 """
+import json
 import re
 from datetime import date
 
-from database_manager import DatabaseManager
+from database_manager import DatabaseManager, normalize_tags
 from recommendation_engine import (RecommendationEngine, SearchBasedStrategy,
                                    DashboardStrategy)
+
+# nlp integration
+from nlp_chatbot import BookNLPChatbot, keywords
 
 MAX_CHARS = 3000                       # Boundary 5, NFR-07
 
@@ -84,7 +88,9 @@ class UserHandler:
     def __init__(self, db_path="books.db", llm=None):
         self.db = DatabaseManager.get_instance(db_path)
         self.engine = RecommendationEngine(DashboardStrategy(self.db))
-        self.llm = llm or (lambda prompt: "Local model not running.")
+        self.nlp_bot = BookNLPChatbot(db_path)
+        # llm(prompt) -> text. Tests pass a stub; otherwise Groq answers.
+        self.llm = llm or self.nlp_bot.generate_reply
 
     # ---- books list & search (FR-01, FR-02, FR-04, FR-05) --------------------
     def list_books(self, limit=200, offset=0):
@@ -116,24 +122,27 @@ class UserHandler:
         return {"results": results, "more_by_author": more, "has_more": has_more}
 
     # ---- book details (FR-03, FR-04, FR-05) ----------------------------------
-    def get_book(self, book_id):
+    def get_book(self, book_id, include_related=True):
         rows = self.db.query(BOOK_COLUMNS + "WHERE b.id = ?", (book_id,))
         if not rows:
             return None
         book = to_book(rows[0])
 
         book["notes"] = self._notes(book_id)
+        if include_related:
+            book["more_by_author"] = [to_book(r) for r in self.db.query(
+                BOOK_COLUMNS + "WHERE b.author = ? AND b.id != ? LIMIT 6",
+                (book["author"], book_id))]
 
-        book["more_by_author"] = [to_book(r) for r in self.db.query(
-            BOOK_COLUMNS + "WHERE b.author = ? AND b.id != ? LIMIT 6", (book["author"], book_id))]
-
-        # "similar" column holds comma-separated ids from the builder
-        similar_ids = [int(x) for x in _split(rows[0]["similar"]) if x.isdigit()][:6]
-        book["similar"] = []
-        if similar_ids:
-            marks = ",".join("?" * len(similar_ids))
-            book["similar"] = [to_book(r) for r in self.db.query(
-                BOOK_COLUMNS + f"WHERE b.id IN ({marks})", tuple(similar_ids))]
+            similar_ids = [int(x) for x in _split(rows[0]["similar"]) if x.isdigit()][:6]
+            book["similar"] = []
+            if similar_ids:
+                marks = ",".join("?" * len(similar_ids))
+                book["similar"] = [to_book(r) for r in self.db.query(
+                    BOOK_COLUMNS + f"WHERE b.id IN ({marks})", tuple(similar_ids))]
+        else:
+            book["more_by_author"] = []
+            book["similar"] = []
         return book
 
     def _notes(self, book_id):
@@ -204,9 +213,9 @@ class UserHandler:
         self.db.execute("DELETE FROM notes WHERE id = ?", (note_id,))
 
     # ---- dashboard / recommendations (FR-23, FR-25) --------------------------
-    def get_dashboard_data(self, genre="", limit=4, offset=0):
-        self.engine.set_strategy(DashboardStrategy(self.db))
-        recs = self.engine.get_recommendations({"limit": limit, "offset": offset, "genre": genre})
+    def get_dashboard_data(self, genre="", limit=4, offset=0, cancel_event=None):
+        engine = RecommendationEngine(DashboardStrategy(self.db, cancel_event))
+        recs = engine.get_recommendations({"limit": limit, "offset": offset, "genre": genre})
         return [dict(to_book(r), match=r["match"], why=r["why"]) for r in recs]
 
     # ---- my library view (FR-33, FR-34) --------------------------------------
@@ -227,7 +236,13 @@ class UserHandler:
             "name": s.get("display_name", "Reader"),
             "goal": int(s.get("daily_goal", 40)),
             "yearGoal": int(s.get("yearly_goal", 12)),
-            "favGenres": [g.strip() for g in s.get("fav_genres", "").split(",") if g.strip()]
+            "favGenres": [g.strip() for g in s.get("fav_genres", "").split(",") if g.strip()],
+            "saved": {
+                "name": "display_name" in s,
+                "goal": "daily_goal" in s,
+                "yearGoal": "yearly_goal" in s,
+                "favGenres": "fav_genres" in s,
+            },
         }
 
     def save_settings(self, data):
@@ -241,6 +256,43 @@ class UserHandler:
             val = ",".join(data["favGenres"])
             self.db.execute("INSERT INTO settings (key, value) VALUES ('fav_genres', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (val,))
 
+    def get_chats(self):
+        rows = self.db.query(
+            "SELECT id, title, reference, transcript FROM chats ORDER BY id DESC")
+        chats = []
+        for row in rows:
+            try:
+                messages = json.loads(row["transcript"])
+            except json.JSONDecodeError:
+                messages = [{"role": "bot", "text": row["transcript"]}]
+            if not isinstance(messages, list):
+                messages = [{"role": "bot", "text": row["transcript"]}]
+            chats.append({
+                "id": str(row["id"]),
+                "title": row["title"],
+                "bookIsbn": str(row["reference"]) if row["reference"] is not None else None,
+                "messages": messages,
+            })
+        return chats
+
+    def save_chat(self, chat_id, title, reference, messages):
+        transcript = json.dumps(messages, ensure_ascii=False)
+        values = (clean(title)[:80] or "Conversation", reference, transcript)
+        if chat_id is None:
+            return self.db.execute(
+                "INSERT INTO chats (startDate, title, reference, transcript) "
+                "VALUES (?, ?, ?, ?)",
+                (date.today().isoformat(), *values),
+            )
+        self.db.execute(
+            "UPDATE chats SET title = ?, reference = ?, transcript = ? WHERE id = ?",
+            (*values, int(chat_id)),
+        )
+        return int(chat_id)
+
+    def clear_chats(self):
+        self.db.execute("DELETE FROM chats")
+
     def get_reading_log(self):
         rows = self.db.query("SELECT day, pages FROM reading_log")
         return {r["day"]: r["pages"] for r in rows}
@@ -252,19 +304,84 @@ class UserHandler:
         )
 
     # ---- assistant: READ ONLY (FR-27, FR-28, FR-29, NFR-13, FR-40) -----------
-    def submit_chat_query(self, query, book_id=None):
+    def submit_chat_query(self, query, book_id=None, history=None, related_book_ids=None):
         query = clean(query)
         # Assistant has strictly READ-ONLY database access (FR-40, NFR-13)
         context = []
         if book_id is not None:
-            context = self.db.query("SELECT title, author, tags, descr FROM books WHERE id = ?", (book_id,))
+            context = self.db.query(
+                "SELECT id, title, author, tags, descr, similar FROM books WHERE id = ?",
+                (book_id,))
 
+        library = self.db.query(
+            "SELECT b.title, b.author, l.state, l.progress, l.rating, b.pages "
+            "FROM library l JOIN books b ON b.id = l.id ORDER BY l.rowid DESC LIMIT 20")
+        wants_recommendations = re.search(
+            r"recommend|suggest|what should i read|books like|similar|surprise", query, re.I)
         picks = []
-        if re.search(r"recommend|suggest|what should i read|books like|similar", query, re.I):
-            self.engine.set_strategy(DashboardStrategy(self.db))
-            picks = self.engine.get_recommendations({"limit": 3})
+        if wants_recommendations:
+            library_ids = {
+                row["id"] for row in self.db.query("SELECT id FROM library")
+            }
+            similar_request = re.search(
+                r"\bsimilar\b|\bbooks like\b|\bsomething like\b|\blike this book\b|\blike this one\b",
+                query, re.I)
+            candidates = []
+            if similar_request and context:
+                book = context[0]
+                related_ids = []
+                for value in (related_book_ids or []) + _split(book.get("similar")):
+                    if str(value).isdigit():
+                        related_id = int(value)
+                        if related_id > 0 and related_id != book_id and related_id not in related_ids:
+                            related_ids.append(related_id)
+                    if len(related_ids) == 20:
+                        break
+                if related_ids:
+                    marks = ",".join("?" for _ in related_ids)
+                    related = self.db.query(
+                        BOOK_COLUMNS + f"WHERE b.id IN ({marks})", tuple(related_ids))
+                    by_id = {row["id"]: row for row in related}
+                    candidates.extend(by_id[id_] for id_ in related_ids if id_ in by_id)
 
-        prompt = f"You are a friendly, witty AI Book Assistant who loves books and occasionally uses kaomoji like (◕‿◕), (＾▽＾), (っ˘ω˘ς), (ง •̀_•́)ง.\nBook context: {context}\nQuestion: {query}"
+                if len(candidates) < 3:
+                    tags = sorted(normalize_tags(book.get("tags")))
+                    if tags:
+                        marks = ",".join("?" for _ in tags)
+                        candidates.extend(self.db.query(
+                            BOOK_COLUMNS + "JOIN book_tags bt ON bt.book_id = b.id "
+                            f"WHERE bt.tag IN ({marks}) AND b.id != ? AND b.author != ? "
+                            "GROUP BY b.id ORDER BY COUNT(DISTINCT bt.tag) DESC, "
+                            "b.avgRating DESC, b.id LIMIT 20",
+                            tuple(tags) + (book_id, book["author"])))
+            else:
+                search_text = query
+                if context:
+                    book = context[0]
+                    search_text += " " + " ".join(
+                        str(book.get(field) or "") for field in ("title", "tags", "descr"))
+                self.engine.set_strategy(SearchBasedStrategy(self.db))
+                candidates = self.engine.get_recommendations(
+                    {"query": " ".join(keywords(search_text))})
+            picks = [
+                book for book in candidates
+                if book["id"] not in library_ids and book["id"] != book_id
+            ][:3]
+
+        recent_history = "\n".join(
+            f"{'Reader' if message['role'] == 'user' else 'Assistant'}: "
+            f"{clean(message['content'])}"
+            for message in (history or [])[-8:]
+        )
+        prompt = (
+            "The reader may discuss the current book even when no app book-list matches are supplied.\n"
+            f"Current book context (from the app's database): {context}\n"
+            f"Reader's library: {library}\n"
+            f"App book-list matches (from this app's database): "
+            f"{picks if wants_recommendations else 'Not searched; no recommendation requested.'}\n"
+            f"Recent conversation:\n{recent_history or '(no earlier turns)'}\n"
+            f"Question: {query}"
+        )
         raw_llm = self.llm(prompt)
 
         if raw_llm and raw_llm != "Local model not running.":
@@ -280,8 +397,18 @@ class UserHandler:
             else:
                 answer = "I can answer questions about your books, notes, and reading habits, and suggest new books whenever you ask (◕‿◕)b. Try 'suggest a short mystery' or 'what have I finished?' (っ˘ω˘ς)"
 
+        used = []
+        if library:
+            used.append("Your reading library")
+        if any(book["rating"] for book in library):
+            used.append("Your ratings")
+        if context:
+            used.append("Book summary")
+        if picks:
+            used.append("Books from this app")
+
         return {
             "text": answer,
             "picks": [{"isbn": str(p["id"]), "why": p.get("why", "Recommended based on themes")} for p in picks],
-            "used": ["Your reading library", "Your ratings"]
+            "used": used
         }
