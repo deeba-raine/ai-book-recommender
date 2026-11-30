@@ -1,8 +1,101 @@
+import re
 import ast
 import json
 import pandas as pd
 from datetime import date
 import database_manager as db
+from collections import defaultdict
+
+# tags list for appending to books
+TAGS = ast.literal_eval(open('tags.txt', encoding='utf-8').read())
+GROUPS = {
+    'science-fiction': ['sci-fi', 'scifi', 'sf', 'sciencefiction'],
+    'sci-fi-fantasy': ['sf-fantasy', 'sff', 'sf-f', 'fantasy-sf', 'fantasy-sci-fi', 'fantasy-scifi', 'scifi-fantasy', 'sci-fi-fantasy', 'science-fiction-fantasy', 'sci-fi-and-fantasy', 'science-fiction-and-fantasy', 'fantasy-science-fiction'],
+    'fantasy': ['fantasy-fiction', 'genre-fantasy', 'fantasia'],
+    'paranormal-fantasy': ['fantasy-paranormal'],
+    'paranormal-romance': ['romance-paranormal', 'pnr'],
+    'young-adult': ['ya', 'youngadult', 'ya-books', 'ya-lit', 'ya-fiction', 'young-adult-fiction'],
+    'young-adult-fantasy': ['ya-fantasy'],
+    'non-fiction': ['nonfiction', 'nonfic', 'non-fic', 'nf'],
+    'biography': ['bio', 'biographies', 'biographical'],
+    'autobiography': ['auto-biography', 'autobiographies'],
+    'biography-memoir': ['memoir-biography', 'biographies-memoirs', 'memoirs-biographies', 'biography-and-memoir', 'biographies-and-memoirs', 'memoir-bio', 'bio-memoir', 'memoir-autobiography', 'autobiography-memoir', 'biography-autobiography'],
+    'children': ['childrens', 'kids', 'kid-lit', 'kids-books', 'children-books', 'childrens-books', 'children-s-lit', 'childrens-lit', 'childrens-literature', 'children-s-fiction', 'childrens-fiction', 'for-the-kids', 'juvenile', 'juvenile-fiction'],
+    'picture-book': ['picturebooks', 'picture', 'childrens-picture-books', 'children-s-picture-books'],
+    'mystery-thriller': ['mystery-thrillers', 'mystery-suspense', 'mystery-thriller-suspense', 'mystery-suspense-thriller', 'mysteries-thrillers', 'thriller-mystery'],
+    'crime-mystery': ['crime-and-mystery', 'mystery-crime', 'crime-mystery-thriller', 'mystery-detective', 'crime-detective'],
+    'thriller': ['thrillers', 'thriller-suspense', 'suspense-thriller'],
+    'cozy-mystery': ['cozy-mysteries', 'cozies', 'mystery-cozy'],
+    'historical-fiction': ['historicalfiction', 'historic-fiction', 'fiction-historical', 'historical-novels', 'genre-historical'],
+    'romance': ['romances', 'romance-novels', 'genre-romance'],
+    'contemporary-romance': ['romance-contemporary'],
+    'romantic-suspense': ['romance-suspense'],
+    'm-m': ['mm', 'mlm'],
+    'm-m-romance': ['mm-romance', 'mlm-romance'],
+    'm-m-contemporary': ['mm-contemporary'],
+    'lesbian': ['lesbians', 'wlw', 'sapphic', 'f-f'],
+    'lgbtq': ['lgbt', 'lgbtqia', 'glbt', 'queer'],
+    'dystopian': ['dystopia'],
+    'post-apocalyptic': ['post-apocalypse', 'apocalyptic', 'apocalypse', 'dystopian-post-apocalyptic'],
+    'graphic-novels': ['graphic-novel', 'graphicnovels', 'graphic', 'comics-graphic-novels', 'graphic-novels-comics', 'comics-and-graphic-novels', 'graphic-novels-and-comics', 'sequential-art'],
+    'comics': ['comic', 'comic-book', 'comic-books', 'comix'],
+    'manga': ['mangas', 'manga-read', 'read-manga', 'manga-manhwa'],
+    'humor': ['humour', 'humorous', 'funny', 'comedy'],
+    'classics': ['classic', 'classic-fiction', 'classic-lit', 'classic-literature', 'the-classics', 'classici', 'clásicos', 'classics-to-read'],
+    'literary-fiction': ['literary'],
+    'self-help': ['self-improvement', 'self-development', 'personal-development', 'personal-growth'],
+    'spirituality': ['spiritual', 'religion-spirituality'],
+    'religion': ['religious'],
+    'christian': ['christianity', 'christian-books', 'christian-living'],
+    'american-history': ['us-history'],
+    'world-war-ii': ['world-war-2', 'wwii', 'ww2'],
+    'erotica': ['erotic', 'smut'],
+    'alpha-male': ['alpha', 'alpha-males'],
+    'first-in-series': ['1st-in-series', 'first-in-a-series'],
+    'female-authors': ['female-author', 'women-authors', 'women-writers'],
+    'poetry': ['poems'],
+    'short-stories': ['short-story', 'short-story-collection', 'short-story-collections', 'short-fiction', 'stories'],
+    'cookbooks': ['cookbook', 'cooking'],
+    'psychology': ['psych'],
+    'mental-health': ['mental-illness'],
+    'vampires': ['vampire', 'vamps'],
+    'magical-realism': ['magic-realism'],
+    'speculative-fiction': ['speculative'],
+    'contemporary': ['contemporary-fiction', 'genre-contemporary'],
+    'french': ['francais', 'français', 'french-literature', 'french-lit'],
+    'german': ['deutsch', 'german-literature'],
+    'british': ['british-literature', 'british-lit', 'brit-lit'],
+    'american': ['american-literature', 'american-lit', 'american-fiction', 'americana'],
+    'cyberpunk': [], 'hard-science-fiction': ['hard-sci-fi'], 'military-science-fiction': ['military-sci-fi'],
+    'legal-thriller': ['legal-thrillers'], 'medical-thriller': ['medical-thrillers'],
+    'rom-com': ['romcom', 'rom-coms', 'romcoms'], 'litrpg': [], 'light-novel': ['light-novels'],
+    'pirates': [], 'mathematics': ['math', 'maths'], 'physics': [], 'astronomy': [],
+    'computer-science': ['programming', 'coding'], 'finance': ['investing', 'personal-finance'],
+    'marketing': [], 'management': [], 'productivity': [], 'mindfulness': ['meditation'],
+    'buddhism': ['buddhist'], 'occult': [], 'photography': [], 'gardening': [], 'crafts': ['craft'],
+    'fashion': [], 'film': ['movies'], 'architecture': [], 'diaries': ['diary', 'journals'],
+    'letters': [], 'artificial-intelligence': ['ai'], 'robots': ['robot'],
+}
+
+# tag processing
+def tagKey(t):
+    k = re.sub(r'[\W_]+', '', t.lower())
+    return k[:-1] if len(k) > 3 and k.endswith('s') and not k.endswith('ss') else k
+
+def pick(ms):
+    ok = [m for m in ms if not re.search(r'-s(-|$)', m)] or ms
+    return min(ok, key=lambda m: ('-' not in m, len(m), m))
+
+TAGS |= {v for name, vs in GROUPS.items() for v in vs + [name]}
+KEYMAP = {tagKey(v): name for name, vs in GROUPS.items() for v in vs + [name]}
+auto = defaultdict(list)
+for t in TAGS:
+    if tagKey(t) not in KEYMAP: auto[tagKey(t)].append(t)
+KEYMAP |= {k: pick(ms) for k, ms in auto.items()}
+LOOKUP = {t: KEYMAP[tagKey(t)] for t in TAGS}
+
+def collapse(shelves):
+    return ",".join(dict.fromkeys(LOOKUP[s['name']] for s in asList(shelves) if s['name'] in LOOKUP))
 
 def asList(n) -> list:
     # json list to python list
@@ -45,7 +138,7 @@ def process(books: pd.DataFrame) -> pd.DataFrame:
     out['similar_books'] = out['similar_books'].map(", ".join)
 
     ### REPLACE WITH TAG PROCESSOR LATER
-    out['tags'] = ""
+    out['tags'] = out['popular_shelves'].map(collapse)
 
     return out
 
