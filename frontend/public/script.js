@@ -200,18 +200,31 @@ function setProgress(b,n){n=Math.max(0,Math.min(b.pages,Math.round(n)||0));const
 function reread(b){b.status="progress";b.progress=0;b.finished=null;b.started=today();save()}
 
 /* ================= streak visuals ================= */
-const FLAME='<svg viewBox="0 0 24 28" aria-hidden="true"><path d="M12 2c1 5 7 7 7 14a7 7 0 0 1-14 0c0-3.500 2-5 3.500-8 .8 2.200 2 2.500 3.500-6z"/></svg>';
-function pumpkin(pct){
-  const body='<ellipse cx="50" cy="54" rx="21" ry="30"/><ellipse cx="34" cy="54" rx="19" ry="28"/><ellipse cx="66" cy="54" rx="19" ry="28"/><ellipse cx="22" cy="56" rx="13" ry="23"/><ellipse cx="78" cy="56" rx="13" ry="23"/>';
-  const y=Math.round(86-Math.min(100,pct)/100*62);
-  return `<svg class="pumpkin" viewBox="0 0 100 96" role="img" aria-label="${pct}% of today\'s goal"><defs><clipPath id="pk-streak"><rect x="0" y="${y}" width="100" height="100"/></clipPath></defs>
-  <g fill="rgba(255,240,230,0.12)" stroke="none">${body}</g>
-  <g fill="#f27a1a" stroke="none" clip-path="url(#pk-streak)">${body}</g>
-  <g fill="none" stroke="#8d5bc7" stroke-width="2.6">${body}</g>
-  <path d="M47 27c0-9 3-14 9-16l3 5c-4 1-5 5-5 11z" fill="#5ba534" stroke="#8d5bc7" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M35 49l6 9H29z" fill="#2c1543" stroke="#8d5bc7" stroke-width="1.6" stroke-linejoin="round"/><path d="M65 49l6 9H59z" fill="#2c1543" stroke="#8d5bc7" stroke-width="1.6" stroke-linejoin="round"/>
-  <path d="M36 68q14 11 28 0" fill="none" stroke="#8d5bc7" stroke-width="3.5" stroke-linecap="round"/></svg>`;
+/* One bulb per day in the week strip: lit when the goal was met, glowing dimly for some reading, dark otherwise. */
+const BULB='<svg viewBox="0 0 24 34" aria-hidden="true"><rect x="8.5" y="1" width="7" height="6" rx="1.5" class="cap"/><path d="M12 7c5 3 7.5 8 7.5 13a7.5 7.5 0 0 1-15 0C4.5 15 7 10 12 7z" class="glass"/></svg>';
+/* Ornament that fills from the bottom with today's share of the goal. */
+function ornament(pct){
+  const y=Math.round(104-Math.min(100,pct)/100*80);
+  return `<svg class="orn" viewBox="0 0 100 112" role="img" aria-label="${pct}% of today's goal">
+  <defs><clipPath id="orn-fill"><rect x="0" y="${y}" width="100" height="120"/></clipPath>
+  <radialGradient id="orn-shine" cx="35%" cy="35%" r="70%"><stop offset="0" stop-color="#ff8a80"/><stop offset=".55" stop-color="#c62828"/><stop offset="1" stop-color="#7f1010"/></radialGradient></defs>
+  <path d="M50 2v12" stroke="#b08d2e" stroke-width="2"/>
+  <rect x="40" y="13" width="20" height="11" rx="2.5" fill="#d4a72c" stroke="#a07c1c" stroke-width="1.5"/>
+  <circle cx="50" cy="64" r="40" fill="var(--orn-empty)"/>
+  <g clip-path="url(#orn-fill)"><circle cx="50" cy="64" r="40" fill="url(#orn-shine)"/>
+    <path d="M12 58q38 14 76 0" fill="none" stroke="#f4d47c" stroke-width="4"/><path d="M14 74q36 12 72 0" fill="none" stroke="#f4d47c" stroke-width="2.5" stroke-dasharray="2 5" stroke-linecap="round"/></g>
+  <circle cx="50" cy="64" r="40" fill="none" stroke="var(--orn-line)" stroke-width="2.5"/>
+  <ellipse cx="36" cy="46" rx="9" ry="5" fill="#fff" opacity=".35" transform="rotate(-30 36 46)"/></svg>`;
 }
+
+/* Decorative wrapped presents (festive skin only; hidden by CSS when the skin is off). */
+const PRESENTS=`<svg class="presents" viewBox="0 0 150 80" aria-hidden="true">
+  <g><rect x="6" y="34" width="44" height="42" rx="3" fill="#c62828"/><rect x="24" y="34" width="8" height="42" fill="#f4d47c"/><rect x="6" y="48" width="44" height="7" fill="#f4d47c"/>
+  <path d="M28 34c-9-12-20-6-12 0zM28 34c9-12 20-6 12 0z" fill="none" stroke="#f4d47c" stroke-width="3.5" stroke-linejoin="round"/></g>
+  <g><rect x="56" y="16" width="40" height="60" rx="3" fill="#1b5e3a"/><rect x="72" y="16" width="8" height="60" fill="#e9eef0"/>
+  <path d="M76 16c-8-11-18-5-11 0zM76 16c8-11 18-5 11 0z" fill="none" stroke="#e9eef0" stroke-width="3.5" stroke-linejoin="round"/></g>
+  <g><rect x="102" y="44" width="40" height="32" rx="3" fill="#d4a72c"/><rect x="118" y="44" width="8" height="32" fill="#c62828"/><rect x="102" y="56" width="40" height="7" fill="#c62828"/>
+  <path d="M122 44c-8-10-17-5-10 0zM122 44c8-10 17-5 10 0z" fill="none" stroke="#c62828" stroke-width="3.5" stroke-linejoin="round"/></g></svg>`;
 
 /* ================= visual pieces ================= */
 const COVERS=[["#1e3a5f","#fff"],["#c2410c","#fff"],["#2f5d46","#fff"],["#6b2e5f","#fff"],["#d19a1f","#27211c"],["#1f6f78","#fff"],["#2d2a32","#f3d9a4"],["#9b2c2c","#fff"]];
@@ -219,7 +232,33 @@ function hash(t){let h=0;for(const c of t)h=(h*31+c.charCodeAt(0))>>>0;return h}
 const hiRes=u=>String(u).replace(/(\d+)m\//,"$1l/"); /* Goodreads 'm' (medium) -> 'l' (large) */
 const cover=(b,cls="")=>{const[c,t]=COVERS[hash(b.title)%8];const img=/^https?:\/\//.test(b.cover||"")&&!/nophoto/.test(b.cover)?`<img src="${esc(hiRes(b.cover))}" data-orig="${esc(b.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit" onerror="if(this.dataset.orig&&this.src!==this.dataset.orig){this.src=this.dataset.orig}else{this.parentNode.querySelector('.cv-label').hidden=false;this.remove()}">`:"";const label=`<span class="cv-label"${img?" hidden":""}>${esc(b.title)}</span>`;return `<div class="cover ${cls}" style="--c:${c};--t:${t};position:relative" aria-hidden="true">${label}${img}</div>`};
 const genreChips=b=>`<div class="chips">${b.genres.map(g=>`<a class="chip" href="#/browse?genre=${encodeURIComponent(g)}">${esc(g)}</a>`).join("")}</div>`;
-const themeTags=(l,n=3)=>`<div class="chips">${l.slice(0,n).map(t=>`<span class="tag t${hash(t)%3}">#${esc(t)}</span>`).join("")}</div>`;
+const themeTags=(l,n=3)=>`<div class="chips">${(l||[]).slice(0,n).map(t=>`<span class="tag t${hash(t)%3}">#${esc(t)}</span>`).join("")}</div>`;
+/* Collapsible chip row: shows `first` items, then "+N more" reveals `step` more per click, "Show less" resets.
+   Goodreads books can carry 60+ shelf tags, so no view renders an unbounded wall of chips. */
+function chipSet(items,render,{first=6,step=12,cls="",label="tags"}={}){
+  items=items||[];
+  const body=items.map((x,i)=>render(x,i).replace(/^<(\w+)/,i>=first?"<$1 hidden":"<$1")).join("");
+  if(items.length<=first)return `<div class="chips ${cls}">${body}</div>`;
+  return `<div class="chips ${cls}" data-shown="${first}" data-first="${first}" data-step="${step}">${body}`+
+    `<button type="button" class="chip-more" data-act="chips-more" aria-label="Show more ${label}">+${items.length-first} more</button>`+
+    `<button type="button" class="chip-more less" data-act="chips-less" hidden>Show less</button></div>`;
+}
+function chipStep(box,more){
+  const items=[...box.children].filter(x=>!x.classList.contains("chip-more"));
+  const first=+box.dataset.first,step=+box.dataset.step;
+  const shown=more?Math.min(items.length,+box.dataset.shown+step):first;
+  box.dataset.shown=shown;
+  items.forEach((x,i)=>x.hidden=i>=shown);
+  const [m,l]=box.querySelectorAll(".chip-more");
+  const left=items.length-shown;
+  m.hidden=left<=0;m.textContent=`+${left} more`;
+  l.hidden=shown<=first;
+  (more?(l.hidden?m:l):m).focus({preventScroll:true});
+}
+const uniq=l=>[...new Set((l||[]).map(x=>String(x).trim()).filter(Boolean))];
+const tagsOf=b=>uniq([...(b.genres||[]),...(b.themes||[])]);
+const tagChips=(b,first=6)=>chipSet(tagsOf(b),t=>`<a class="chip" href="#/browse?genre=${encodeURIComponent(t)}">${esc(t)}</a>`,{first,step:12});
+const allGenres=()=>uniq(S.books.flatMap(b=>b.genres||[])).sort((a,b)=>a.localeCompare(b));
 function pill(b){if(b.status==="unread")return`<span class="pill unread">Unread</span>`;if(b.status==="progress")return`<span class="pill progress">In progress${b.rating?" · rated":""}</span>`;if(b.status==="finished")return`<span class="pill finished">${ic("check")}${b.rating?"Finished · rated":"Finished"}</span>`;return""}
 const starsStatic=(n,sm)=>`<span class="stars ${sm?"sm":""}" role="img" aria-label="${n} of 5 stars">${[1,2,3,4,5].map(i=>`<span class="${i<=n?"on":""}">&#9733;</span>`).join("")}</span>`;
 const starInput=(b,sm=false)=>`<div class="stars ${sm?"sm":""}" role="group" aria-label="Your rating for ${esc(b.title)}">${[1,2,3,4,5].map(i=>`<span class="st ${b.rating>=i?"on":b.rating>=i-.5?"half":""}">&#9733;<button type="button" class="hl" data-act="rate" data-isbn="${b.isbn}" data-n="${i-.5}" aria-label="${i-.5} stars"></button><button type="button" class="hr" data-act="rate" data-isbn="${b.isbn}" data-n="${i}" aria-label="${i} star${i>1?"s":""}"></button></span>`).join("")}</div>`;
@@ -549,7 +588,7 @@ function getGreetingInfo(name){
     const title = snarky[d.getDate() % snarky.length];
     return {
       title,
-      sub: `It's been ${daysIdle} days since your last read. Even 5 pages will wake the pumpkin up! (ง •̀_•́)ง`
+      sub: `It's been ${daysIdle} days since your last read. Even 5 pages will light up the tree! (ง •̀_•́)ง`
     };
   }
 
@@ -612,21 +651,21 @@ function viewHome(){
   if(st===0){
     if(daysIdle>=4){
       streakTitle="Oops! You lost your streak! (；・∀・)";
-      streakLead=left?`The dust is thick, but <b>${left} more page${left===1?"":"s"}</b> will resurrect your streak! (ง •̀_•́)ง`:"Today's pumpkin is full and your new streak is underway! (＾▽＾)";
+      streakLead=left?`The dust is thick, but <b>${left} more page${left===1?"":"s"}</b> will resurrect your streak! (ง •̀_•́)ง`:"Today's ornament is full and your new streak is underway! (＾▽＾)";
     }else{
       streakTitle="Oops! You lost your streak! (・_・;)";
-      streakLead=left?`Don't let yesterday win — read <b>${left} more page${left===1?"":"s"}</b> today to start fresh! (◕‿◕)`:"Today's pumpkin is full and your new streak is underway! (＾▽＾)";
+      streakLead=left?`Don't let yesterday win — read <b>${left} more page${left===1?"":"s"}</b> today to start fresh! (◕‿◕)`:"Today's ornament is full and your new streak is underway! (＾▽＾)";
     }
   }else if(st>=2){
     streakTitle="You're on a roll! (ง •̀_•́)ง";
-    streakLead=left?`<b>${left} more page${left===1?"":"s"}</b> needed to hit today's streak and fill today's pumpkin. (っ˘ω˘ς)`:`Today's pumpkin is overflowing! You've kept your <b>${st}-day streak</b> alive! (ﾉ◕ヮ◕)ﾉ*:･ﾟ✧`;
+    streakLead=left?`<b>${left} more page${left===1?"":"s"}</b> needed to hit today's goal and fill today's ornament. (っ˘ω˘ς)`:`Today's ornament is shining! You've kept your <b>${st}-day streak</b> alive! (ﾉ◕ヮ◕)ﾉ*:･ﾟ✧`;
   }else{
     if(pagesToday()===0){
       streakTitle="Don't lose your streak! (・_・;)";
       streakLead=`<b>${left} more page${left===1?"":"s"}</b> needed today to keep your streak alive! (ง •̀_•́)ง`;
     }else{
       streakTitle=left?"Streak in progress! (◕‿◕)":"You're on a roll! (＾▽＾)";
-      streakLead=left?`<b>${left} more page${left===1?"":"s"}</b> and today's pumpkin is full! (っ˘ω˘ς)`:`Today's pumpkin is full! Day 1 streak secured (＾▽＾).`;
+      streakLead=left?`<b>${left} more page${left===1?"":"s"}</b> and today's ornament is full! (っ˘ω˘ς)`:`Today's ornament is full! Day 1 streak secured (＾▽＾).`;
     }
   }
 
@@ -639,7 +678,7 @@ function viewHome(){
       ${timeOffset!==0?`<button type="button" data-act="sim-reset" title="Reset back to today">Reset to Today</button>`:''}
     </div>
   </div>
-  <div class="head"><div><h1>${greetingInfo.title}</h1><p>${greetingInfo.sub}</p></div></div>
+  <div class="head home-head"><div><h1>${greetingInfo.title}</h1><p>${greetingInfo.sub}</p></div>${PRESENTS}</div>
   ${al&&!viewHome.dismissed?`<div class="alert ${al.t}" role="status"><span>${esc(al.m)}</span><button data-act="dismiss" aria-label="Dismiss">${ic("x")}</button></div>`:""}
   <section class="card goals" aria-label="Reading goals">
     <div class="goal"><h2>Today's goal</h2>
@@ -657,8 +696,8 @@ function viewHome(){
   </section>
 
   <section class="sec" aria-labelledby="h-cont"><div class="sec-h"><h2 id="h-cont">Continue reading</h2><a class="lnk" href="#/library">Open My Library</a></div>
-    ${reading.length?`<div class="cont">${reading.map(b=>{const e=estFinish(b);return `<article class="card rc"><a href="#/book/${b.isbn}" aria-label="${esc(b.title)}">${cover(b)}</a><div class="b">
-      <h3><a href="#/book/${b.isbn}">${esc(b.title)}</a></h3><p class="muted">${esc(b.author)}${b.started?` · started ${fmt(b.started)}`:""}</p>
+    ${reading.length?`<div class="cont">${reading.map(b=>{const e=estFinish(b);return `<article class="card rc"><a href="#/book/${b.isbn}?from=library" aria-label="${esc(b.title)}">${cover(b)}</a><div class="b">
+      <h3><a href="#/book/${b.isbn}?from=library">${esc(b.title)}</a></h3><p class="muted">${esc(b.author)}${b.started?` · started ${fmt(b.started)}`:""}</p>
       <div class="bar" role="progressbar" aria-valuenow="${pct(b)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct(b)}%"></i></div>
       <p class="muted">${b.progress} of ${b.pages} pages · est. finish ${e.date} (~${e.rate} pages/day)</p>
       <form class="logf" data-form="log" data-isbn="${b.isbn}"><label class="sr" for="lp${b.isbn}">Pages read today in ${esc(b.title)}</label><input class="in" id="lp${b.isbn}" type="number" min="1" max="${b.pages-b.progress}" placeholder="Pages"><button class="btn sm pri">Log pages</button><span class="muted small" style="margin-left:auto">${left?`${left} page${left===1?"":"s"} to streak`:`<span style="color:var(--good);font-weight:600">✓ Streak goal met</span>`}</span></form></div></article>`}).join("")}</div>`
@@ -666,19 +705,19 @@ function viewHome(){
   </section>
 
   <section class="sec" aria-labelledby="h-streak">
-    <div class="sec-h"><div><h2 id="h-streak">Streak tracking</h2><p>Track how much is needed to hit today's streak</p></div></div>
-    <div class="streak-hero card" aria-label="Streak tracking">
+    <div class="sec-h"><div><h2 id="h-streak">Reading streak</h2><p>Fill today's ornament by hitting your daily goal</p></div></div>
+    <div class="streak-hero card" aria-label="Reading streak">
       <div>
         <h3>${streakTitle}</h3>
         <p class="lead">${streakLead}</p>
-        <div class="candles" role="img" aria-label="Last 7 days: lit flame means you hit your goal">${week.map(d=>{const v=S.log[d]||0;return `<div class="candle ${v>=S.goal?"full":v>0?"some":"out"}" title="${fmt(d)}: ${v} pages read${v>=S.goal?' (goal met)':''}">${FLAME}<span>${new Date(d+"T12:00").toLocaleDateString(undefined,{weekday:"narrow"})}</span></div>`}).join("")}</div>
+        <div class="lights" role="img" aria-label="Last 7 days: a lit bulb means you hit your goal">${week.map((d,i)=>{const v=S.log[d]||0;return `<div class="bulb b${i%4} ${v>=S.goal?"full":v>0?"some":"out"}" title="${fmt(d)}: ${v} pages read${v>=S.goal?' (goal met)':''}">${BULB}<span>${new Date(d+"T12:00").toLocaleDateString(undefined,{weekday:"narrow"})}</span></div>`}).join("")}</div>
         <div class="streak-pills">
           <span><b>${streak()}</b> day streak</span>
           <span><b>${done}</b> of ${S.yearGoal} books</span>
           <span><b>${avgRating()}</b> avg rating</span>
         </div>
       </div>
-      <div class="pumpkin-wrap">${pumpkin(g)}<div class="cap">${pagesToday()} <small>of ${S.goal} pages</small></div></div>
+      <div class="orn-wrap">${ornament(g)}<div class="cap">${pagesToday()} <small>of ${S.goal} pages</small></div></div>
     </div>
   </section>
 
@@ -703,8 +742,8 @@ function viewLibrary(p){
   $("#ls").value=lib.sort;
   const draw=()=>{
     $("#lbody").innerHTML=l.length?`<div class="card tw"><table class="t"><thead><tr><th></th><th>Book</th><th>Status</th><th class="h">Progress</th><th>My rating</th><th>Notes</th></tr></thead><tbody>${l.map(b=>{const open=lib.open.has(b.isbn),nn=notesOf(b).length;return `<tr class="${open?"exp":""}">
-      <td style="width:68px"><a href="#/book/${b.isbn}" aria-label="${esc(b.title)}">${cover(b)}</a></td>
-      <td><a class="ttl" href="#/book/${b.isbn}">${esc(b.title)}</a><br><span class="muted">${esc(b.author)} · ISBN <span class="isbn">${b.isbn}</span></span></td>
+      <td style="width:68px"><a href="#/book/${b.isbn}?from=library" aria-label="${esc(b.title)}">${cover(b)}</a></td>
+      <td><a class="ttl" href="#/book/${b.isbn}?from=library">${esc(b.title)}</a><br><span class="muted">${esc(b.author)} · ISBN <span class="isbn">${b.isbn}</span></span></td>
       <td>${pill(b)}</td>
       <td class="h" style="min-width:150px">${b.status==="progress"?`<div class="bar"><i style="width:${pct(b)}%"></i></div><span class="muted">${pct(b)}% · ${b.progress}/${b.pages} pages</span>`:b.status==="finished"?`<span class="muted">Finished ${b.finished?fmt(b.finished):""}</span>`:`<span class="muted">${b.pages} pages</span>`}</td>
       <td>${starInput(b)}</td>
@@ -721,9 +760,9 @@ const br={q:"",genre:"",sort:"title",page:1};
 async function viewBrowse(p){
   br.q=(p.get("q")||"").slice(0,200);br.genre=p.get("genre")||"";
   br.page=Math.max(1,Number.parseInt(p.get("page")||"1",10)||1);
-  const genres=[...new Set(S.books.flatMap(b=>b.genres))].sort();
+  const genres=uniq([...(br.genre?[br.genre]:[]),...allGenres()]);
   main.innerHTML=`
-  <div class="head"><div><h1>${br.q?"Search results":"Browse books"}</h1><p>${br.q?`Showing matches for "${esc(br.q)}".`:"Search by title or author, or look through every book in the catalog."}</p></div></div>
+  <div class="head"><div><h1>${br.q?"Search results":br.genre?esc(br.genre):"Explore"}</h1><p>${br.q?`Showing matches for "${esc(br.q)}".`:br.genre?`Books tagged ${esc(br.genre)}. <a class="lnk" href="#/browse">Clear filter</a>`:"Search by title or author, or look through every book in the catalog."}</p></div></div>
   <form class="bar-tools" id="bf" role="search"><label class="sr" for="bq">Search</label><input class="in grow" id="bq" type="search" maxlength="200" placeholder="Title or author" value="${esc(br.q)}">
     <label class="sr" for="bg">Genre</label><select class="in" id="bg"><option value="">All genres</option>${genres.map(g=>`<option ${br.genre===g?"selected":""}>${esc(g)}</option>`).join("")}</select>
     <label class="sr" for="bs">Sort</label><select class="in" id="bs"><option value="title">Sort: title</option><option value="author">Sort: author</option><option value="avg">Sort: average rating</option></select><button class="btn pri">Search</button></form>
@@ -735,7 +774,7 @@ async function viewBrowse(p){
   l.sort((a,b)=>br.sort==="avg"?(b.avg||b.avg_rating)-(a.avg||a.avg_rating):String(a[br.sort]).localeCompare(String(b[br.sort])));
   let html=l.length?`<p class="muted" style="margin-bottom:10px">${l.length} book${l.length===1?"":"s"}</p><div class="rl">${l.map(b=>`<article class="card res">${`<a href="#/book/${b.isbn}" aria-label="${esc(b.title)}">${cover(b)}</a>`}
     <div class="b"><h3><a href="#/book/${b.isbn}">${esc(b.title)}</a></h3><p class="muted">by <a class="lnk" href="#/browse?q=${encodeURIComponent(b.author)}">${esc(b.author)}</a> · ${b.pages} pages · ${(Number(b.avg||b.avg_rating||4.0)).toFixed(1)} avg rating · ISBN <span class="isbn">${b.isbn}</span></p>
-    <p class="d">${esc(b.desc||b.summary)}</p><div class="chips" style="gap:10px">${genreChips(b).replace('class="chips"','class="chips"')}${themeTags(b.themes,3)}</div></div>
+    <p class="d">${esc(b.desc||b.summary)}</p>${tagChips(b,5)}</div>
     <div class="side">${inLib(b)?pill(b):`<button class="btn sm" data-act="add" data-isbn="${b.isbn}">${ic("plus")} Add to library</button>`}<a class="btn sm" href="#/book/${b.isbn}">View</a></div></article>`).join("")}</div>`
     :`<div class="card empty"><b>${br.q||br.genre?`No books match "${esc(br.q||br.genre)}".`:"No books found on this page."}</b><br>Try a shorter title, or search by the author's name.</div>`;
   if(l.length&&(br.q||br.genre)){
@@ -760,10 +799,11 @@ function goBrowse(q,g){q=q.trim().slice(0,200);location.hash=browseHref(q,g,1)}
 
 function viewForYou(p){
   const g=p.get("genre")||"",st=viewForYou.st&&viewForYou.st.g===g?viewForYou.st:{items:[],done:true,busy:true},l=st.items;
-  const gs=[...S.favGenres,...[...new Set(S.books.flatMap(b=>b.genres))].filter(x=>!S.favGenres.includes(x)).sort()];
+  const rest=allGenres().filter(x=>!S.favGenres.includes(x));
+  const gs=uniq([...(g?[g]:[]),...S.favGenres,...rest]);
   main.innerHTML=`
   <div class="head"><div><h1>For You</h1><p>Tag match is the share of a book's tags found in your favorite genres or books rated 4+ stars.</p></div><a class="btn" href="#/assistant">${ic("chat")} Ask the assistant instead</a></div>
-  <div class="tabs" role="tablist" aria-label="Filter by genre"><a role="tab" aria-selected="${!g}" class="${!g?"on":""}" href="#/for-you">All genres</a>${gs.map(x=>`<a role="tab" aria-selected="${g===x}" class="${g===x?"on":""}" href="#/for-you?genre=${encodeURIComponent(x)}">${esc(x)}</a>`).join("")}</div>
+  <div class="filter-row"><a class="fchip ${!g?"on":""}" href="#/for-you" ${!g?'aria-current="true"':""}>All genres</a>${chipSet(gs,x=>`<a class="fchip ${g===x?"on":""}" ${g===x?'aria-current="true"':""} href="#/for-you?genre=${encodeURIComponent(x)}">${esc(x)}</a>`,{first:10,step:20,cls:"fchips",label:"genres"})}</div>
   ${l.length?`<div class="recs">${l.map(r=>recCard(r)).join("")}</div>`:st.busy?`<div class="card empty">Loading recommendations…</div>`:`<div class="card empty">No unread ${g?esc(g)+" ":""}books left to recommend. Try another genre.</div>`}
   ${!st.done&&l.length?`<div style="text-align:center;margin:18px 0"><button class="btn" data-act="more-recs" ${st.busy?"disabled":""}>${st.busy?"Loading…":"Load more"}</button></div>`:""}`;
 }
@@ -779,13 +819,14 @@ function notesBlock(b,compact){
    <textarea class="in" id="${fid}" data-limit="${LIMIT}" data-ct="${fid}c" placeholder="A thought, a question, or a line you want to keep"></textarea>${counter(fid+"c")}
    <div style="margin-top:8px"><button class="btn pri sm">Save note</button></div></form>`;
 }
-async function viewBook(isbn,keep){
+async function viewBook(isbn,keep,p=new URLSearchParams()){
+  const fromLib=p.get("from")==="library";
   let b=keep&&viewBook.cur&&viewBook.cur.isbn===String(isbn)?viewBook.cur:null;
   if(b){const l=book(isbn);if(l)Object.assign(b,{status:l.status,progress:l.progress,rating:l.rating,started:l.started,finished:l.finished})}
   else{
     main.innerHTML=`<div class="card empty">Loading book details…</div>`;
     b=await api.getBook(isbn);
-    if(!b){main.innerHTML=`<div class="card empty">That book isn't in the catalog. <a class="lnk" href="#/browse">Back to Browse</a></div>`;return}
+    if(!b){main.innerHTML=`<div class="card empty">That book isn't in the catalog. <a class="lnk" href="#/browse">Back to Explore</a></div>`;return}
     upsertBook(b);viewBook.cur=b;
   }
   const more = (b.more_by_author && b.more_by_author.length) ? b.more_by_author : byAuthor(b);
@@ -794,7 +835,7 @@ async function viewBook(isbn,keep){
   const a = ns.length ? analyze(ns) : null;
   const e = b.status === "progress" ? estFinish(b) : null;
   main.innerHTML=`
-  <p style="margin-bottom:14px">${arrowBack}</p>
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="${fromLib?"#/library":"#/browse"}">${ic("back")} ${fromLib?"My Library":"Explore"}</a><span aria-hidden="true">/</span><span>${esc(b.title)}</span></nav>
   <section class="card bk">${cover(b)}<div>
     <div class="row" style="gap:12px"><h1>${esc(b.title)}</h1>${pill(b)}</div>
     <p class="by">by <a href="#/browse?q=${encodeURIComponent(b.author)}">${esc(b.author)}</a></p>
@@ -805,7 +846,7 @@ async function viewBook(isbn,keep){
       <div><dt>Average rating</dt><dd>${starsStatic(Math.round(b.avg||b.avg_rating||4.0),true)} <span class="muted small">${(Number(b.avg||b.avg_rating||4.0)).toFixed(1)}</span></dd></div>
       <div><dt>Your rating</dt><dd class="row" style="gap:6px;align-items:center">${starInput(b,true)} <span class="muted small">${b.rating?`<b>${b.rating}</b>/5`:'<span style="color:var(--orange);font-weight:600">Rate</span>'}</span></dd></div>
     </dl>
-    <div class="chips" style="gap:10px;margin-bottom:12px">${genreChips(b)}${themeTags(b.themes,4)}</div>
+    <div class="tagrow">${tagChips(b,8)}</div>
     <p class="dsc cl" id="dsc">${esc(b.desc||b.summary)}</p><button class="lnk" data-act="more" aria-expanded="false" style="margin-top:4px">Show all</button>
     <div class="row" style="margin-top:16px">${inLib(b)?`<button class="btn" data-act="remove" data-isbn="${b.isbn}">Remove from library</button>`:`<button class="btn pri" data-act="add" data-isbn="${b.isbn}">${ic("plus")} Add to library</button>`}
       <button class="btn" data-act="askbook" data-isbn="${b.isbn}">${ic("chat")} Ask the assistant about this book</button></div>
@@ -839,17 +880,18 @@ async function viewBook(isbn,keep){
   <section class="sec" aria-labelledby="h-ma"><div class="sec-h"><h2 id="h-ma">More by ${esc(b.author)}</h2></div>${more.length?`<div class="minis">${more.map(mini).join("")}</div>`:`<div class="card empty">No other books by ${esc(b.author)} in the catalog yet.</div>`}</section>
   <section class="sec" aria-labelledby="h-sb"><div class="sec-h"><div><h2 id="h-sb">Similar books</h2><p>Sharing themes with ${esc(b.title)}</p></div></div>${sim.length?`<div class="minis">${sim.map(mini).join("")}</div>`:`<div class="card empty">No similar books found.</div>`}</section>`;
 }
+const pastList=active=>S.convs.filter(c=>c.id).length?S.convs.filter(c=>c.id).map(c=>`<a class="c ${active===c.id?"on":""}" href="#/assistant?c=${c.id}" title="${esc(c.title)}">${ic("chat")}<span>${esc(c.title)}</span></a>`).join(""):`<p class="muted" style="padding:6px 4px">Nothing yet. Your conversations are saved here.</p>`;
 function viewAssistant(p){
   const cid=p.get("c"),bk=p.get("book")?book(p.get("book")):null,conv=cid?S.convs.find(c=>c.id===cid):null;
-  main.innerHTML=`<div class="head"><div><h1>Assistant</h1><p>Ask about your books and notes. Ask for suggestions whenever you want some.</p></div></div>
-  <div class="ap"><aside class="card past" aria-label="Past conversations"><a class="btn pri sm" href="#/assistant" style="width:100%">${ic("plus")} New conversation</a><h2>Past conversations</h2>
-    ${S.convs.length?S.convs.map(c=>`<a class="c ${conv&&conv.id===c.id?"on":""}" href="#/assistant?c=${c.id}">${esc(c.title)}</a>`).join(""):`<p class="muted" style="padding:6px 4px">Nothing yet. Your conversations are saved here.</p>`}</aside>
+  main.innerHTML=`<div class="ap"><aside class="card past" aria-label="Past conversations"><a class="btn pri" href="#/assistant" style="width:100%">${ic("plus")} New conversation</a><h2>Recent</h2>
+    <div class="past-list">${pastList(conv&&conv.id)}</div></aside>
     <div id="cm"></div></div>`;
-  mountChat($("#cm"),{convId:conv?conv.id:null,bookIsbn:bk?bk.isbn:(conv&&conv.bookIsbn)||null});
+  mountChat($("#cm"),{convId:conv?conv.id:null,bookIsbn:bk?bk.isbn:(conv&&conv.bookIsbn)||null,
+    onConv:id=>{const l=$(".past-list");if(l)l.innerHTML=pastList(id);history.replaceState(null,"","#/assistant?c="+id)}});
 }
 
 function viewSettings(){
-  const genres=[...new Set(S.books.flatMap(b=>b.genres))].sort(),sg=suggestGoal();
+  const genres=uniq([...S.favGenres,...allGenres()]),sg=suggestGoal();
   main.innerHTML=`<div class="head"><div><h1>Settings</h1><p>Profile, goals, and favorite genres are saved in the database.</p></div></div>
   <div class="st">
    <section class="card pn" aria-labelledby="s1"><h2 id="s1">Profile</h2><p>Used for the greeting on Home.</p>
@@ -859,11 +901,15 @@ function viewSettings(){
        <div><label class="l" for="sy">Books this year</label><input class="in" id="sy" type="number" min="1" max="200" value="${S.yearGoal}" style="width:120px"></div><button class="btn pri sm">Save goals</button></div></form>
      <p class="muted" style="margin-top:12px">Suggested from your last 7 days: <b>${sg} pages a day</b>. <button class="lnk" data-act="use-goal" data-n="${sg}">Use suggestion</button></p></section>
    <section class="card pn" aria-labelledby="s3"><h2 id="s3">Favorite genres</h2><p>Picked for you and For You lean toward these. Tap to turn a genre on or off.</p>
-     <div class="gen" role="group" aria-label="Favorite genres">${genres.map(g=>`<button type="button" data-act="genre" data-g="${esc(g)}" aria-pressed="${S.favGenres.includes(g)}">${S.favGenres.includes(g)?ic("check"):""}${esc(g)}</button>`).join("")}</div></section>
+     <div class="gen" role="group" aria-label="Favorite genres">${chipSet(genres,g=>`<button type="button" data-act="genre" data-g="${esc(g)}" aria-pressed="${S.favGenres.includes(g)}">${S.favGenres.includes(g)?ic("check"):""}${esc(g)}</button>`,{first:Math.max(16,S.favGenres.length),step:24,label:"genres"})}</div></section>
    <section class="card pn" aria-labelledby="s4"><h2 id="s4">Assistant</h2><p>How the assistant uses your data.</p>
      <div class="lockbox">${ic("lock")}<div><b>Read-only.</b> The assistant can read your library, ratings and notes to answer questions. It can never add, change or delete them.</div></div>
      <button class="btn warn sm" data-act="clear-chats">Clear conversation history</button></section>
-   <section class="card pn" style="grid-column:1/-1" aria-labelledby="s5"><h2 id="s5">Your data</h2><p>Your library, notes and ratings are saved in the database.</p>
+   <section class="card pn" aria-labelledby="s6"><h2 id="s6">Seasonal theme</h2><p>A light holiday look on top of the normal design.</p>
+     <label class="sw"><input type="checkbox" data-pref="festive" ${SEASON.festive?"checked":""}><span class="knob" aria-hidden="true"></span><span>Holiday decorations (lights, ornaments, presents)</span></label>
+     <label class="sw"><input type="checkbox" data-pref="snow" ${SEASON.snow?"checked":""} ${SEASON.festive?"":"disabled"}><span class="knob" aria-hidden="true"></span><span>Falling snow</span></label>
+     <p class="muted" style="margin-top:8px">Snow stays off if your system asks for reduced motion.</p></section>
+   <section class="card pn" aria-labelledby="s5"><h2 id="s5">Your data</h2><p>Your library, notes and ratings are saved in the database.</p>
      <div class="row"><button class="btn sm" data-act="export">Export my data (JSON)</button><button class="btn warn sm" data-act="reset">Reset to sample data</button></div></section>
   </div>`;
 }
@@ -893,24 +939,45 @@ function mockAsk(text,bookIsbn){   /* stand-in for UserHandler > Ollama with Kao
   return{text:"I can answer questions about your books, notes, and reading habits, and suggest new books whenever you ask (◕‿◕)b. Try \"suggest a short mystery\" or open a book and ask about its themes (っ˘ω˘ς)!",picks:[],used:[]};
 }
 
+/* Bot replies from Groq often use **bold** and "-" lists. Escape first, then add only that small set of formatting. */
+function fmtBot(t){
+  const lines=esc(t||"").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").split("\n");
+  let out="",list=null;
+  for(const l of lines){
+    const m=l.match(/^\s*(?:[-•*]|(\d+)[.)])\s+(.*)/);
+    if(m){const tag=m[1]?"ol":"ul";if(list!==tag){if(list)out+=`</${list}>`;out+=`<${tag}>`;list=tag}out+=`<li>${m[2]}</li>`;continue}
+    if(list){out+=`</${list}>`;list=null}
+    if(l.trim())out+=`<p>${l}</p>`;
+  }
+  return out+(list?`</${list}>`:"");
+}
 function mountChat(host,{convId=null,bookIsbn=null,compact=false,onConv}={}){
   let conv=convId?S.convs.find(c=>c.id===convId):null;const msgs=conv?conv.messages:[];const bk=bookIsbn?book(bookIsbn):null;
-  host.innerHTML=`<div class="chat ${compact?"cmp":""}"><div class="ro">${ic("lock")}<span>Read-only: the assistant reads your library and notes but never changes them.</span></div>
-   ${bk?`<div class="ctxb"><span>Asking about <b>${esc(bk.title)}</b></span><a class="lnk" href="#/assistant" data-act="d-new">Clear</a></div>`:""}
-   <div class="msgs" id="msgs${compact?"d":""}" role="log" aria-live="polite"></div>
-   <form class="comp"><div class="grow"><label class="sr" for="ci${compact?"d":""}">Message</label><input class="in" id="ci${compact?"d":""}" autocomplete="off" data-limit="${LIMIT}" data-ct="cc${compact?"d":""}" placeholder="${bk?`Ask about ${esc(bk.title)}`:"Tell me what you are in the mood to read"}">${counter("cc"+(compact?"d":""))}</div>
-   <button class="go" aria-label="Send">${ic("send")}</button></form></div>`;
-  const box=$(".msgs",host),input=$("input",host);
-  const hero=()=>`<div class="hero"><h2>What do you feel like reading? (◕‿◕)</h2><p>Describe a mood, a plot, or a book you loved. I'll explain my picks! (っ˘ω˘ς)</p><div class="sug">${(bk?[`What are the themes of this book?`,`What did I write in my notes?`,`Suggest something similar`]:["Something like Project Hail Mary","Suggest a short mystery","What have I finished?","Surprise me"]).map(s=>`<button type="button">${esc(s)}</button>`).join("")}</div></div>`;
+  const sfx=compact?"d":"";
+  host.innerHTML=`<div class="chat ${compact?"cmp":""}">
+   ${compact?"":`<div class="chat-top"><span class="av lg" aria-hidden="true">${ic("spark")}</span><div class="grow"><b>Book Assistant</b><span class="muted small">${ic("lock")} Read-only. It reads your library and notes but never changes them.</span></div></div>`}
+   ${bk?`<div class="ctxb"><span>${ic("lib")} Asking about <b>${esc(bk.title)}</b></span><a class="lnk" href="#/assistant" data-act="d-new">Clear</a></div>`:""}
+   <div class="msgs" id="msgs${sfx}" role="log" aria-live="polite"></div>
+   <form class="comp"><div class="comp-box"><label class="sr" for="ci${sfx}">Message</label>
+     <textarea id="ci${sfx}" rows="1" autocomplete="off" data-limit="${LIMIT}" data-ct="cc${sfx}" placeholder="${bk?`Ask about ${esc(bk.title)}…`:"Ask for a book, a mood, or about your notes…"}"></textarea>
+     <button class="go" aria-label="Send">${ic("send")}</button></div>
+     <div class="comp-foot"><span class="muted">Enter to send · Shift+Enter for a new line</span>${counter("cc"+sfx)}</div></form></div>`;
+  const box=$(".msgs",host),input=$("textarea",host);
+  const sugg=bk?["What are the themes of this book?","What did I write in my notes?","Suggest something similar"]:["Something like Project Hail Mary","Suggest a short mystery","What have I finished?","Surprise me"];
+  const hero=()=>`<div class="hero"><div class="hero-ic" aria-hidden="true">${ic("spark")}</div><h2>${bk?`Let's talk about ${esc(bk.title)}`:"What do you feel like reading?"}</h2><p>${bk?"Ask about its themes, your notes, or books like it.":"Describe a mood, a plot, or a book you loved, and I'll explain my picks."}</p><div class="sug">${sugg.map(x=>`<button type="button">${esc(x)}</button>`).join("")}</div></div>`;
   const av=`<span class="av" aria-hidden="true">${ic("spark")}</span>`;
+  const pickCard=k=>{const x=book(k.isbn);return x?`<a class="pk" href="#/book/${x.isbn}" ${compact?'data-act="d-close"':""}>${cover(x)}<div class="grow"><b>${esc(x.title)}</b><div class="s">${esc(x.author)}${x.pages?` · ${x.pages} pages`:""}</div><div class="s why">${esc(k.why)}</div></div></a>`:""};
   const draw=typing=>{
     box.innerHTML=(msgs.length||typing?msgs.map(m=>m.role==="user"?`<div class="m u"><div class="bub">${esc(m.text)}</div></div>`
-      :`<div class="m b">${av}<div class="bub">${esc(m.text)}${m.picks&&m.picks.length?`<div class="picks">${m.picks.map(k=>{const x=book(k.isbn);return x?`<a class="pk" href="#/book/${x.isbn}" ${compact?'data-act="d-close"':""}>${cover(x)}<div><b>${esc(x.title)}</b><div class="s">${esc(x.author)} · ${x.pages} pages</div><div class="s">${esc(k.why)}</div></div></a>`:""}).join("")}</div>`:""}
-      ${m.used&&m.used.length?`<div class="used">Used: ${m.used.map(u=>`<span class="chip">${esc(u)}</span>`).join("")}</div>`:""}</div></div>`).join("")
-      +(typing?`<div class="m b ty">${av}<div class="bub">Thinking…</div></div>`:""):hero());
+      :`<div class="m b">${av}<div class="bub">${fmtBot(m.text)}${m.picks&&m.picks.length?`<div class="picks">${m.picks.map(pickCard).join("")}</div>`:""}
+      ${m.used&&m.used.length?`<div class="used">Based on ${m.used.map(u=>`<span class="chip">${esc(u)}</span>`).join("")}</div>`:""}</div></div>`).join("")
+      +(typing?`<div class="m b ty">${av}<div class="bub"><span class="dots" aria-label="Thinking"><i></i><i></i><i></i></span></div></div>`:""):hero());
     $$(".sug button",box).forEach(x=>x.addEventListener("click",()=>send(x.textContent)));
     box.scrollTop=box.scrollHeight;
   };
+  const grow=()=>{input.style.height="auto";input.style.height=Math.min(input.scrollHeight,160)+"px"};
+  input.addEventListener("input",grow);
+  input.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("form",host).requestSubmit()}});
   draw();
   async function send(text){
     text=text.trim();if(!text||text.length>LIMIT)return;
@@ -941,14 +1008,14 @@ function mountChat(host,{convId=null,bookIsbn=null,compact=false,onConv}={}){
     catch(e){console.error("Could not save assistant response:",e);toast(`The response wasn't saved: ${e.message}`)}
     save();draw();
   }
-  $("form",host).addEventListener("submit",e=>{e.preventDefault();const v=input.value;if(v.length>LIMIT)return;input.value="";updateCounter(input);send(v)});
+  $("form",host).addEventListener("submit",e=>{e.preventDefault();const v=input.value;if(!v.trim()||v.length>LIMIT)return;input.value="";grow();updateCounter(input);send(v)});
   if(!compact)input.focus();
 }
 
 /* ================= drawer ================= */
 const drawer={open:false,convId:null,bookIsbn:null};
 function openDrawer(o={}){drawer.open=true;if("bookIsbn" in o){drawer.bookIsbn=o.bookIsbn;drawer.convId=null}$("#drawer").classList.add("open");$("#drawer").setAttribute("aria-hidden","false");$("#scrim").classList.add("on");
-  mountChat($("#dbody"),{convId:drawer.convId,bookIsbn:drawer.bookIsbn,compact:true,onConv:id=>{drawer.convId=id}});setTimeout(()=>$("#dbody input")?.focus(),230)}
+  mountChat($("#dbody"),{convId:drawer.convId,bookIsbn:drawer.bookIsbn,compact:true,onConv:id=>{drawer.convId=id}});setTimeout(()=>$("#dbody textarea")?.focus(),230)}
 function closeDrawer(){drawer.open=false;$("#drawer").classList.remove("open");$("#drawer").setAttribute("aria-hidden","true");$("#scrim").classList.remove("on");$("#fab").focus()}
 
 /* ================= actions (event delegation) ================= */
@@ -956,6 +1023,8 @@ const armed=new WeakMap();
 function twice(t,label){if(armed.get(t)){armed.delete(t);return true}armed.set(t,1);const old=t.innerHTML;t.classList.add("armed");t.textContent=label;setTimeout(()=>{if(armed.get(t)){armed.delete(t);t.classList.remove("armed");t.innerHTML=old}},3000);return false}
 const rerender=()=>{const y=scrollY;route(true);scrollTo(0,y)};
 const A={
+  "chips-more"(t){chipStep(t.parentElement,true)},
+  "chips-less"(t){chipStep(t.parentElement,false)},
   "more-recs"(){loadMoreRecs(new URLSearchParams(location.hash.split("?")[1]||""))},
   async rate(t){
     const isbn=t.dataset.isbn, n=+t.dataset.n;
@@ -1088,7 +1157,7 @@ $("#gs").addEventListener("submit",e=>{e.preventDefault();goBrowse($("#gq").valu
 const main=$("#main");
 $("#fab").innerHTML=`${ic("spark")} Ask Assistant`;
 $("[data-act=d-new]").innerHTML=ic("plus");$("[data-act=d-full]").innerHTML=ic("expand");$("[data-act=d-close]").innerHTML=ic("x");
-const NAV=[["home","#/","Home","home"],["library","#/library","My Library","lib"],["browse","#/browse","Browse","search"],["for-you","#/for-you","For You","spark"],["assistant","#/assistant","Assistant","chat"]];
+const NAV=[["home","#/","Home","home"],["browse","#/browse","Explore","search"],["for-you","#/for-you","For You","spark"],["library","#/library","My Library","lib"],["assistant","#/assistant","Assistant","chat"]];
 let cur="home";
 function renderShell(){
   $("#nav").innerHTML=NAV.map(([k,h,l,i])=>`<a href="${h}" class="${k===cur?"on":""}" ${k===cur?'aria-current="page"':""}>${ic(i)}${l}${k==="library"?`<span class="n">${mine().length}</span>`:""}</a>`).join("");
@@ -1096,12 +1165,12 @@ function renderShell(){
   $("#fab").hidden=cur==="assistant";
 }
 const routes=[[/^\/?$/,"home",async(m,p,keep)=>{viewHome();if(!keep)loadHomeRecommendations()}],[/^\/browse$/,"browse",(m,p)=>viewBrowse(p)],[/^\/library$/,"library",async(m,p,keep)=>{viewLibrary(p);if(!keep)syncLibrary().then(()=>{if(location.hash.startsWith("#/library")){renderShell();viewLibrary(p)}})}],
-[/^\/for-you$/,"for-you",async(m,p,keep)=>{if(keep)viewForYou(p);else loadMoreRecs(p,true)}], [/^\/book\/(\d+)$/,"library",(m,p,keep)=>viewBook(m[1],keep)],[/^\/assistant$/,"assistant",(m,p)=>viewAssistant(p)],[/^\/settings$/,"settings",()=>viewSettings()]];
+[/^\/for-you$/,"for-you",async(m,p,keep)=>{if(keep)viewForYou(p);else loadMoreRecs(p,true)}], [/^\/book\/(\d+)$/,p=>p.get("from")==="library"?"library":"browse",(m,p,keep)=>viewBook(m[1],keep,p)],[/^\/assistant$/,"assistant",(m,p)=>viewAssistant(p)],[/^\/settings$/,"settings",()=>viewSettings()]];
 async function route(keep){
   const[path,qs=""]=(location.hash.slice(1)||"/").split("?"),p=new URLSearchParams(qs);
   if(path!=="/")cancelHomeRecommendationRequest();
   if(path!=="/for-you")cancelRecommendationRequest();
-  for(const[re,nav,fn]of routes){const m=path.match(re);if(!m)continue;cur=nav;if(!keep){viewBook.editing=null}renderShell();await fn(m,p,keep);if(!keep){scrollTo(0,0);if(drawer.open)closeDrawer()}document.title=({home:"Home",library:"My Library",browse:"Browse",["for-you"]:"For You",assistant:"Assistant",settings:"Settings"}[nav]||"")+" · AI Book Assistant";return}
+  for(const[re,navOf,fn]of routes){const m=path.match(re);if(!m)continue;const nav=typeof navOf==="function"?navOf(p):navOf;cur=nav;document.body.dataset.page=nav;if(!keep){viewBook.editing=null}renderShell();await fn(m,p,keep);if(!keep){scrollTo(0,0);if(drawer.open)closeDrawer()}document.title=({home:"Home",library:"My Library",browse:"Explore",["for-you"]:"For You",assistant:"Assistant",settings:"Settings"}[nav]||"")+" · AI Book Assistant";return}
   cur="";renderShell();main.innerHTML=`<div class="card empty">Page not found. <a class="lnk" href="#/">Go home</a></div>`;
 }
 /* Load the real catalogue and library state from the database when the backend is running.
@@ -1161,6 +1230,39 @@ async function initializeApp(){
   }
   await route();
 }
+/* ================= seasonal skin ================= */
+const SEASON={
+  get festive(){try{return localStorage.getItem("festive")!=="off"}catch(e){return true}},
+  get snow(){try{return localStorage.getItem("snow")!=="off"}catch(e){return true}}
+};
+function applySeason(){
+  document.documentElement.classList.toggle("festive",SEASON.festive);
+  const calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
+  SEASON.festive&&SEASON.snow&&!calm?startSnow():stopSnow();
+}
+const snow={raf:0,flakes:[]};
+function startSnow(){
+  const c=$("#snow");if(!c||snow.raf)return;
+  const x=c.getContext("2d");
+  const fit=()=>{c.width=innerWidth*devicePixelRatio;c.height=innerHeight*devicePixelRatio};fit();
+  addEventListener("resize",fit);snow.fit=fit;
+  const n=Math.round(Math.min(90,innerWidth/18));
+  snow.flakes=[...Array(n)].map(()=>({x:Math.random(),y:Math.random(),r:.8+Math.random()*2.2,v:.25+Math.random()*.6,d:Math.random()*6.28}));
+  c.hidden=false;
+  const tick=()=>{
+    const w=c.width,h=c.height,k=devicePixelRatio;x.clearRect(0,0,w,h);x.fillStyle="rgba(255,255,255,.9)";
+    for(const f of snow.flakes){f.y+=f.v*k/h*2.2;f.d+=.01;f.x+=Math.sin(f.d)*.0004;if(f.y>1.02){f.y=-.02;f.x=Math.random()}
+      x.globalAlpha=.35+f.r/5;x.beginPath();x.arc(f.x*w,f.y*h,f.r*k,0,6.283);x.fill()}
+    snow.raf=requestAnimationFrame(tick);
+  };tick();
+}
+function stopSnow(){cancelAnimationFrame(snow.raf);snow.raf=0;const c=$("#snow");if(c){c.hidden=true;c.getContext("2d").clearRect(0,0,c.width,c.height)}if(snow.fit)removeEventListener("resize",snow.fit)}
+document.addEventListener("change",e=>{const k=e.target.dataset&&e.target.dataset.pref;if(!k)return;
+  try{localStorage.setItem(k,e.target.checked?"on":"off")}catch(err){}
+  applySeason();if(location.hash.startsWith("#/settings"))rerender();});
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stopSnow();else applySeason()});
+applySeason();
+
 window.addEventListener("hashchange",()=>route());
 window.addEventListener("pagehide",()=>{
   cancelHomeRecommendationRequest();
