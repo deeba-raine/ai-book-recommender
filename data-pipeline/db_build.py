@@ -178,7 +178,20 @@ if not db.DatabaseManager.present():
 
             # create nulls and attempt to push
             rows = rows.astype(object).where(rows.notna(), None)
-            failed += sum(not manager.addBook(r) for r in rows.itertuples(index=False, name=None))
+            tag_rows = []
+            for book_id, tags, book in zip(
+                rows['book_id'], rows['tags'], rows.itertuples(index=False, name=None)
+            ):
+                if manager.addBook(book):
+                    tag_rows.extend(
+                        (int(book_id), tag) for tag in db.normalize_tags(tags)
+                    )
+                else:
+                    failed += 1
+            manager.conn.executemany(
+                "INSERT OR IGNORE INTO book_tags (book_id, tag) VALUES (?, ?)",
+                tag_rows,
+            )
             manager.pushChanges()
             #break
 
