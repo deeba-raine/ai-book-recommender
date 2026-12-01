@@ -8,6 +8,18 @@ import threading
 from pathlib import Path
 
 
+class QueryCancelled(Exception):
+    """A read query was stopped because its client disconnected."""
+
+
+def normalize_tags(tags):
+    return {
+        tag.strip().casefold()
+        for tag in (tags or "").split(",")
+        if tag.strip()
+    }
+
+
 class DatabaseManager:
     _instance = None                    # holds the single shared instance
     _lock = threading.Lock()            # makes first creation thread safe
@@ -32,21 +44,37 @@ class DatabaseManager:
     def _connect(self, db_path):
         self.conn = sqlite3.connect(db_path, check_same_thread=False)
         self.cur = self.conn.cursor()
+        self._query_lock = threading.RLock()
         self.conn.row_factory = sqlite3.Row
         schema_file = Path(__file__).with_name("schema.sql")
         if schema_file.exists():
             schema = schema_file.read_text(encoding="utf-8")
             self.conn.executescript(schema)
 
-    def query(self, sql, params=()):
+    def query(self, sql, params=(), cancel_event=None):
         """Read rows. Values always go in params, never into the sql text."""
-        return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+        with self._query_lock:
+            if cancel_event is not None and cancel_event.is_set():
+                raise QueryCancelled()
+            if cancel_event is not None:
+                self.conn.set_progress_handler(
+                    lambda: 1 if cancel_event.is_set() else 0, 1000)
+            try:
+                return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+            except sqlite3.OperationalError as exc:
+                if cancel_event is not None and cancel_event.is_set() and "interrupt" in str(exc).lower():
+                    raise QueryCancelled() from exc
+                raise
+            finally:
+                if cancel_event is not None:
+                    self.conn.set_progress_handler(None, 0)
 
     def execute(self, sql, params=()):
         """Write and commit immediately (auto-save, NFR-06)."""
-        with self.conn:
-            cur = self.conn.execute(sql, params)
-            return cur.lastrowid
+        with self._query_lock:
+            with self.conn:
+                cur = self.conn.execute(sql, params)
+                return cur.lastrowid
 
     # Non-Vague Commands for Database Builder Usage
     def addBook(self, info: tuple) -> bool:

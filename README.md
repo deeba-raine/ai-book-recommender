@@ -11,7 +11,7 @@ This directory contains the working prototype connecting the single-file front e
 You Must Download and Extract goodreads_books.json.gz from `https://cseweb.ucsd.edu/~jmcauley/datasets/goodreads.html#datasets` and add it to data-pipeline folder to build the database.
 Do the Same for goodreads_book_authors.json.gz and goodreads_books_series.json.gz; add them both to data-pipeline folder
 
-Double-click `run_backend.bat` or run:
+Double-click `start_app.bat` or run:
 ```bash
 python -m uvicorn app:app --host 127.0.0.1 --port 8000 --reload
 ```

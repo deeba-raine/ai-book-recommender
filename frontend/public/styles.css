@@ -205,3 +205,10 @@ table.t{width:100%;border-collapse:collapse}.t th{text-align:left;font-size:12px
 .sim-bar button{background:#fff;border:1px solid #d97706;color:#92400e;border-radius:7px;padding:4px 11px;font-size:12px;font-weight:600;cursor:pointer}
 .sim-bar button:hover{background:#fef9c3}
 
+/*-----------------------Star Ratings or Whateva---------------------------*/
+.stars .st{position:relative;display:inline-block;font-size:22px;line-height:1;color:#d9d0c5}
+.stars .st.on{color:var(--star)}
+.stars .st.half::before{content:"\2605";position:absolute;left:0;width:50%;overflow:hidden;color:var(--star)}
+.stars .st button{position:absolute;top:0;bottom:0;width:50%;padding:0}
+.stars .st .hl{left:0}.stars .st .hr{right:0}
+.stars .st button:hover{transform:none}
